@@ -1,0 +1,17 @@
+[project]
+name = "comfyui-loraroulette"
+description = "固定 + 随机 LoRA 的行式加载器：pin 住常用的，其余按关键词 / 文件夹 / 指定文件随机抽，固定与随机互斥，可拖动排序"
+version = "1.4.1"
+license = { file = "LICENSE" }
+requires-python = ">=3.9"
+dependencies = ["pypinyin>=0.50"]
+
+[project.urls]
+Repository = "https://github.com/ADBLKWRM/Power-LoRA-Loader"
+Gitee = "https://gitee.com/adblk/comfy-ui-lo-raroulette"
+
+[tool.comfy]
+# 发布到 ComfyUI Registry 时填你自己的 PublisherId（https://registry.comfy.org）
+PublisherId = ""
+DisplayName = "LoRA Roulette"
+Icon = ""

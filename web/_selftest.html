@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8" /><title>selftest</title></head>
+<body>
+<div id="host" style="width:430px"></div>
+<pre id="out"></pre>
+<script type="module">
+import { createPanel, openLoraPicker, openQueryDialog, openScopePicker, panelHeight, closeAllPopups } from "./panel_ui.js";
+
+const log = [];
+const ok = (c, m) => log.push((c ? "PASS " : "FAIL ") + m);
+const wait = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+
+const LORAS = [
+  "Krea2-风格/A.safetensors",
+  "Krea2-风格/B.safetensors",
+  "Krea2-角色/流萤_角色.safetensors",
+  "Krea2-角色/卡提希娅_角色.safetensors",
+];
+
+let rows = [{ on: true, mode: "fixed", lora: LORAS[0], strength: 0.85 }];
+let randomOn = true;
+
+const api = {
+  getRows: () => rows,
+  getLoras: () => LORAS,
+  getRandomOn: () => randomOn,
+  setRandomOn: (v) => { randomOn = v; panel.refresh(); },
+  setRow: (i, p) => Object.assign(rows[i], p),
+  moveRow: (from, to) => {
+    if (from === to || from < 0 || from >= rows.length) return;
+    const [r] = rows.splice(from, 1);
+    rows.splice(Math.max(0, Math.min(rows.length, to)), 0, r);
+    panel.refresh();
+  },
+  setMode: (i, m) => {
+    rows[i].mode = m;
+    if (m === "random" && !rows[i].count) rows[i].count = "2";
+    delete rows[i]._picked;
+    panel.refresh();
+  },
+  toggleAll: () => { const all = rows.every((r) => r.on !== false); rows.forEach((r) => (r.on = !all)); panel.refresh(); },
+  removeRow: (i) => { rows.splice(i, 1); if (!rows.length) rows.push({ on: true, mode: "fixed", lora: "", strength: 0.85 }); panel.refresh(); },
+  roll: () => { rows.forEach((r) => delete r._picked); panel.refresh(); },
+  pickFile: () => {},
+  addFiles: () => {
+    openLoraPicker({
+      loras: LORAS, multi: true,
+      onOk: (names) => {
+        const onlyBlank = rows.length === 1 && rows[0].mode === "fixed" && !rows[0].lora;
+        const base = onlyBlank ? [] : rows;
+        names.forEach((n) => base.push({ on: true, mode: "fixed", lora: n, strength: 0.85 }));
+        rows = base;
+        panel.refresh();
+      },
+    });
+  },
+  addQuery: () => {
+    openQueryDialog({
+      row: { count: "2" }, loras: LORAS,
+      onOk: (v) => {
+        rows = [...rows, {
+          on: true, mode: "random", query: v.query, count: v.count,
+          exclude: v.exclude, dirs: v.dirs, files: v.files, strength: 0.85,
+        }];
+        panel.refresh();
+      },
+    });
+  },
+  editQuery: (i) => {
+    openQueryDialog({
+      row: rows[i], loras: LORAS,
+      onOk: (v) => {
+        rows[i].mode = "random"; rows[i].query = v.query; rows[i].count = v.count;
+        if (v.exclude) rows[i].exclude = v.exclude; else delete rows[i].exclude;
+        if (v.dirs && v.dirs.length) rows[i].dirs = v.dirs; else delete rows[i].dirs;
+        if (v.files && v.files.length) rows[i].files = v.files; else delete rows[i].files;
+        delete rows[i]._picked;
+        panel.refresh();
+      },
+    });
+  },
+  pickDirs: (i) => {
+    openScopePicker({
+      loras: LORAS,
+      initialDirs: rows[i].dirs || [],
+      initialFiles: rows[i].files || [],
+      title: "抽卡范围",
+      onOk: ({ dirs, files }) => {
+        if (dirs.length) rows[i].dirs = dirs; else delete rows[i].dirs;
+        if (files.length) rows[i].files = files; else delete rows[i].files;
+        delete rows[i]._picked;
+        delete rows[i]._pickedFull;
+        panel.refresh();
+      },
+    });
+  },
+  previewCount: async () => ({ count: 3, sample: LORAS.slice(0, 3) }),
+  lockRow: (i) => {
+    const names = rows[i]._pickedFull || [];
+    if (!names.length) return;
+    const st = Number(rows[i].strength ?? 0.85);
+    // 与 power_lora.js 保持一致：锁定只定结果，查询条件要留着
+    const keep = {};
+    for (const k of ["query", "count", "exclude", "dirs", "files"]) {
+      if (rows[i][k] != null && rows[i][k] !== "") keep[k] = rows[i][k];
+    }
+    rows.splice(i, 1, ...names.map((n, k) => ({
+      on: true, mode: "fixed", lora: n, strength: st, ...(k === 0 ? keep : {}),
+    })));
+    panel.refresh();
+  },
+  onResize: () => {},
+};
+
+const host = document.getElementById("host");
+const panel = createPanel(host, api);
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+async function run() {
+  ok(host.querySelectorAll(".ak-row").length === 1, "初始 1 行");
+  ok(host.style.height === panelHeight(1) + "px", "面板高度与公式一致 " + host.style.height);
+
+  // 1. 多选添加
+  $(".ak-ft button").click();
+  await wait();
+  const ov = $(".ak-fw");
+  ok(!!ov, "点击「＋ 添加 LoRA」打开选择器");
+  ok($$(".ak-it", ov).length === 4, "列表 4 项");
+  const items = $$(".ak-it", ov);
+  items[0].click(); items[1].click(); items[2].click();
+  await wait();
+  ok(/添加 3 个/.test($(".ak-box-ft .ak-btn.pri", ov).textContent), "底部按钮显示「添加 3 个」：" + $(".ak-box-ft .ak-btn.pri", ov).textContent);
+  $(".ak-box-ft .ak-btn.pri", ov).click();
+  await wait(40);
+  ok(!$(".ak-fw"), "确定后浮窗关闭");
+  ok(rows.length === 4, "已有行不被覆盖，rows = 1+3 = " + rows.length);
+  ok(host.querySelectorAll(".ak-row").length === rows.length, "DOM 行数同步");
+
+  // 2. 删除第 2 行
+  const del2 = $$(".ak-row")[1].querySelector(".ak-del");
+  const before = rows.length;
+  del2.click();
+  await wait();
+  ok(rows.length === before - 1, "点 ✕ 删除一行：" + before + " → " + rows.length);
+
+  // 3. 权重输入
+  const w = $$(".ak-row")[0].querySelector(".ak-in.w");
+  w.value = "0.70";
+  w.dispatchEvent(new Event("change"));
+  ok(rows[0].strength === 0.7, "权重输入生效 = " + rows[0].strength);
+
+  // 4. 圆点开关
+  const dot = $$(".ak-row")[0].querySelector(".ak-dot");
+  dot.click();
+  ok(rows[0].on === false, "圆点关闭该行");
+  ok($$(".ak-row")[0].classList.contains("off"), "行加上 off 样式");
+
+  // 5. 随机总开关
+  const rndBtn = $$(".ak-hd .ak-tag")[1];
+  rndBtn.click();
+  await wait();
+  ok(randomOn === false, "随机总开关切成 OFF");
+  ok(/OFF/.test($$(".ak-hd .ak-tag")[1].textContent), "表头显示 随机 OFF");
+
+  // 6. 加查询行 + 输入框联动
+  $$(".ak-ft button")[1].click();
+  await wait(30);
+  const qov = $(".ak-fw");
+  ok(!!qov, "点击「＋ 查询行」打开浮窗");
+  ok(Number(qov.style.zIndex) > 100000, "浮窗层级高于被拖动的行（拖拽时不会被盖住）");
+  const qs = $$(".ak-qrow input", qov);
+  qs[0].value = "流萤"; qs[1].value = "1-3";
+  $(".ak-box-ft .ak-btn.pri", qov).click();
+  await wait(40);
+  const last = rows[rows.length - 1];
+  ok(last.mode === "random" && last.query === "流萤" && last.count === "1-3", "查询行已添加：" + JSON.stringify(last));
+
+  // 7. 行内查询输入框
+  const qIn = $$(".ak-row")[rows.length - 1].querySelector(".ak-in.q");
+  ok(!!qIn, "随机行有可见的查询输入框");
+  qIn.value = "卡提希娅";
+  qIn.dispatchEvent(new Event("input"));
+  ok(rows[rows.length - 1].query === "卡提希娅", "输入框实时写回数据");
+
+  // 8. 模式菜单
+  $$(".ak-row")[0].querySelector(".ak-chip").click();
+  await wait();
+  ok(!!$(".ak-menu"), "点模式徽章弹出菜单");
+  ok($$(".ak-menu div").length === 3, "菜单 3 项");
+  $(".ak-menu").remove();
+
+  // 9. 全开关
+  const allBtn = $$(".ak-hd .ak-tag")[0];
+  allBtn.click();
+  await wait();
+  ok(rows.every((r) => r.on === true), "「全部」一键全开");
+
+  // 10. 空白处点击不关闭
+  $$(".ak-ft button")[1].click();
+  await wait(40);
+  ok(!!$(".ak-fw"), "查询浮窗已打开");
+  document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  document.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  await wait(20);
+  ok(!!$(".ak-fw"), "点画布空白处不会关闭浮窗");
+  // 11. 拖标题栏
+  const fw = $(".ak-fw");
+  const fhd = $(".ak-fw-hd");
+  const x0 = fw.getBoundingClientRect().left;
+  const fwW = fw.getBoundingClientRect().width;
+  fhd.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: x0 + 40, clientY: fw.getBoundingClientRect().top + 10, pointerId: 1 }));
+  fhd.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: x0 + 140, clientY: fw.getBoundingClientRect().top + 60, pointerId: 1 }));
+  fhd.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: x0 + 140, clientY: fw.getBoundingClientRect().top + 60, pointerId: 1 }));
+  await wait(20);
+  // 拖到右边会被窗口边界钳住，期望值要跟钳位算法一致
+  const expLeft = Math.min(x0 + 100, innerWidth - fwW - 4);
+  ok(
+    Math.abs(fw.getBoundingClientRect().left - expLeft) < 3,
+    "拖动标题栏可移动（left " + Math.round(x0) + " → " + Math.round(fw.getBoundingClientRect().left) + "，期望 " + Math.round(expLeft) + "）"
+  );
+  $(".ak-fw-x").click();
+  await wait(20);
+  ok(!$(".ak-fw"), "✕ 关闭浮窗");
+
+  // 12. 权重 ◀ ▶ 按钮
+  $$(".ak-hd .ak-tag")[0].click();
+  await wait(20);
+  const row0 = $$(".ak-row")[0];
+  const wv0 = Number(rows[0].strength);
+  row0.querySelectorAll(".ak-wbtn")[0].click();
+  await wait(10);
+  ok(Math.abs(Number(rows[0].strength) - (wv0 - 0.1)) < 1e-6, "◀ 减 0.1：" + wv0 + " → " + rows[0].strength);
+  row0.querySelectorAll(".ak-wbtn")[1].click();
+  row0.querySelectorAll(".ak-wbtn")[1].click();
+  await wait(10);
+  ok(Math.abs(Number(rows[0].strength) - (wv0 + 0.1)) < 1e-6, "▶ 连点两次加 0.2：" + rows[0].strength);
+  ok(row0.querySelector(".ak-in.w").value === Number(rows[0].strength).toFixed(2), "权重框数值同步");
+
+  // 13. 长按拖动排序
+  rows = [
+    { on: true, mode: "fixed", lora: LORAS[0], strength: 0.85 },
+    { on: true, mode: "fixed", lora: LORAS[1], strength: 0.85 },
+    { on: true, mode: "fixed", lora: LORAS[2], strength: 0.85 },
+  ];
+  panel.refresh();
+  await wait(30);
+  const rowsBox = $(".ak-rows");
+  const r0 = $$(".ak-row", rowsBox)[0];
+  const b0 = r0.getBoundingClientRect();
+  r0.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: b0.left + 80, clientY: b0.top + 14, pointerId: 7 }));
+  await wait(80);
+  ok(r0.classList.contains("ak-hold"), "按住后出现长按高亮");
+  await wait(360);
+  ok(!!$(".ak-dragging") && !!$(".ak-ph", rowsBox), "长按 340ms 进入拖拽：浮起 + 虚线占位");
+  const inList = $$(".ak-row", rowsBox);
+  const target3 = inList[inList.length - 1];
+  const tr = target3.getBoundingClientRect();
+  const tx = tr.left + 90, ty = tr.top + tr.height - 4;
+  window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: tx, clientY: ty, pointerId: 7 }));
+  await wait(20);
+  window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: tx, clientY: ty, pointerId: 7 }));
+  await wait(50);
+  ok(rows[2].lora === LORAS[0], "松手后排到第 3 位：" + rows.map((r) => r.lora.split("/").pop()).join(" / "));
+  ok(!$(".ak-dragging") && !$(".ak-ph", rowsBox), "拖拽状态与占位已清理");
+
+  // 13b. 长按后原地松手 = 不改顺序
+  const before2 = rows.map((r) => r.lora).join(",");
+  const rr0 = $$(".ak-row", rowsBox)[0];
+  const rb = rr0.getBoundingClientRect();
+  rr0.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: rb.left + 70, clientY: rb.top + 14, pointerId: 8 }));
+  await wait(400);
+  window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: rb.left + 70, clientY: rb.top + 14, pointerId: 8 }));
+  await wait(40);
+  ok(rows.map((r) => r.lora).join(",") === before2, "长按不动直接松手：顺序不变");
+  await wait(200); // 等"拖动后吃掉一次 click"的保护期过去（140ms）
+
+  // 14. 抽卡范围（目录 + 具体文件）
+  rows.push({ on: true, mode: "random", query: "", count: "2", strength: 0.85 });
+  panel.refresh();
+  await wait(30);
+  const rndRow = $$(".ak-row", rowsBox)[3];
+  const db = rndRow.querySelector(".ak-dirbtn");
+  ok(!!db, "随机行有 📁 抽卡范围按钮");
+  db.click();
+  await wait(80);
+  const dp = $(".ak-fw");
+  ok(!!dp, "点 📁 打开范围选择器");
+  const ditems = $$(".ak-it", dp);
+  ok(ditems.length === 6, "目录 + 文件都列出：2 目录 + 4 文件 = " + ditems.length);
+  const dirItem = ditems.find((n) => (n.querySelector(".base")?.textContent || "").includes("Krea2-角色"));
+  ok(!!dirItem && dirItem.textContent.includes("个"), "目录项带文件数：" + (dirItem?.textContent || ""));
+  dirItem.click();
+  await wait(20);
+  ok(/已选 1 个目录 · 共 2 个 LoRA/.test($(".ak-box-ft .sel", dp).textContent), "底部统计：" + $(".ak-box-ft .sel", dp).textContent);
+  // paint() 会重建列表，重新查一次
+  const fileItem = $$(".ak-it", dp).find((n) => (n.querySelector(".base")?.textContent || "") === "A");
+  ok(!!fileItem, "列表里有具体 LoRA 文件 A.safetensors");
+  fileItem.click();
+  await wait(20);
+  ok(/1 个目录 \+ 1 个文件/.test($(".ak-box-ft .sel", dp).textContent), "目录与文件可同时选：" + $(".ak-box-ft .sel", dp).textContent);
+  $(".ak-box-ft .ak-btn.pri", dp).click();
+  await wait(60);
+  ok(Array.isArray(rows[3].dirs) && rows[3].dirs[0] === "Krea2-角色", "目录写回行数据：" + JSON.stringify(rows[3].dirs));
+  ok(Array.isArray(rows[3].files) && /A\.safetensors/.test(rows[3].files[0]), "文件名写回行数据：" + JSON.stringify(rows[3].files));
+  ok(/📁2/.test($$(".ak-row", rowsBox)[3].querySelector(".ak-dirbtn").textContent), "行内按钮显示 📁2");
+  ok($$(".ak-row", rowsBox)[3].querySelector(".ak-in.q").placeholder.includes("可留空"), "选了范围后，查询词可留空");
+
+  // 15. 在查询框里长按不触发拖动
+  await wait(160);
+  const qin = $$(".ak-row", rowsBox)[3].querySelector(".ak-in.q");
+  const qr = qin.getBoundingClientRect();
+  qin.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: qr.left + 6, clientY: qr.top + 8, pointerId: 11 }));
+  await wait(420);
+  ok(!$(".ak-hold") && !$(".ak-dragging"), "在查询框里长按不会进入拖动");
+  window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: qr.left + 6, clientY: qr.top + 8, pointerId: 11 }));
+
+  // 16. 改了查询词 → 上一轮的 →N 立刻消失
+  api.setRandomOn(true);
+  await wait(20);
+  rows[3]._picked = ["流萤_角色.safetensors"];
+  rows[3]._pickedFull = [LORAS[2]];
+  panel.refresh();
+  await wait(20);
+  ok(!!$$(".ak-row", rowsBox)[3].querySelector(".ak-hit:not([hidden])"), "执行后行尾有 →1");
+  const q2 = $$(".ak-row", rowsBox)[3].querySelector(".ak-in.q");
+  q2.value = "原神";
+  q2.dispatchEvent(new Event("input"));
+  await wait(10);
+  ok(!rows[3]._picked, "改查询词后 →N 数据被清掉");
+  ok(!rows[3]._pickedFull, "改查询词后锁定用的全路径也清掉");
+
+  // 17. Esc 只关最上层浮窗
+  api.editQuery(3);
+  await wait(50);
+  ok(!!$(".ak-fw"), "打开查询浮窗");
+  const qfw = $(".ak-fw");
+  const scopeBtn = $$(".ak-qrow .ak-btn", qfw).find((b) => /选择范围/.test(b.textContent));
+  ok(!!scopeBtn, "查询浮窗里有「选择范围…」");
+  scopeBtn.click();
+  await wait(80);
+  ok($$(".ak-fw").length === 2, "叠加打开范围浮窗，共 " + $$(".ak-fw").length + " 层");
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await wait(40);
+  ok($$(".ak-fw").length === 1, "Esc 只关最上层：" + $$(".ak-fw").length + " 层");
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await wait(40);
+  ok($$(".ak-fw").length === 0, "再按 Esc 关掉查询浮窗");
+
+  // 18. 单选选择器高亮当前值
+  openLoraPicker({ loras: LORAS, multi: false, initial: [LORAS[1]] });
+  await wait(50);
+  const p1 = $(".ak-fw");
+  ok($$(".ak-it.sel", p1).length === 1, "单选也把当前值勾上");
+  ok($$(".ak-it.sel .cb", p1)[0]?.textContent === "✓", "当前值有 ✓");
+  $(".ak-fw-x").click();
+  await wait(20);
+
+  // 18b. 旧数据里反斜杠 / 大小写不一致的路径，单选时也要能对上当前值
+  openLoraPicker({ loras: LORAS, multi: false, initial: ["krea2-风格\\b.safetensors"] });
+  await wait(50);
+  ok($$(".ak-it.sel").length === 1, "脏路径的当前值也能勾上");
+  closeAllPopups();
+  await wait(20);
+
+  // 19. 数量输入非法值回落
+  const cnt = $$(".ak-row", rowsBox)[3].querySelector(".ak-in.cnt");
+  cnt.value = "abc";
+  cnt.dispatchEvent(new Event("change"));
+  await wait(10);
+  ok(cnt.value === "1" && rows[3].count === "1", "非法数量回落为 1：" + cnt.value);
+  cnt.value = "3-1";
+  cnt.dispatchEvent(new Event("change"));
+  await wait(10);
+  ok(cnt.value === "1-3", "反区间自动纠正：3-1 → " + cnt.value);
+  cnt.value = "0";
+  cnt.dispatchEvent(new Event("change"));
+  await wait(10);
+  ok(cnt.value === "1", "0 抬到 1：" + cnt.value);
+
+  // 20. 实时命中数（≈N）
+  api.setRandomOn(true);
+  rows[3].query = "流萤";
+  panel.refresh();
+  await wait(360); // 防抖 260ms
+  const bd = $$(".ak-row", rowsBox)[3].querySelector(".ak-hit");
+  ok(!!bd && !bd.hidden && /≈3/.test(bd.textContent), "查询行显示实时命中数：" + (bd?.textContent || "(空)"));
+
+  // 21. 随机行从按钮上长按也能拖动（以前只有几像素缝隙能拖）
+  const rndEl = $$(".ak-row", rowsBox)[3];
+  const dotEl = rndEl.querySelector(".ak-dot");
+  const dr = dotEl.getBoundingClientRect();
+  dotEl.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: dr.left + 5, clientY: dr.top + 5, pointerId: 21 }));
+  await wait(420);
+  ok(!!$(".ak-dragging") && !!$(".ak-ph"), "在圆点按钮上长按也能拿起整行");
+  window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: dr.left + 5, clientY: dr.top + 5, pointerId: 21 }));
+  await wait(60);
+  ok(!$(".ak-dragging") && !$(".ak-ph"), "松手后拖拽状态清理干净");
+  await wait(200); // 等 click 保护期
+
+  // 22. 锁定本轮结果 → 随机行换成固定行
+  const q0 = rows[3].query;
+  const c0 = String(rows[3].count ?? "");
+  rows[3]._pickedFull = [LORAS[1], LORAS[2]];
+  rows[3]._picked = ["B.safetensors", "流萤_角色.safetensors"];
+  panel.refresh();
+  await wait(20);
+  $$(".ak-row", rowsBox)[3].querySelector(".ak-chip").click();
+  await wait(20);
+  const menuTexts = $$(".ak-menu div").map((d) => d.textContent);
+  ok(menuTexts.some((t) => /锁定本轮/.test(t)), "有上轮结果时菜单出现「锁定本轮」：" + menuTexts.join(" / "));
+  $$(".ak-menu div").find((d) => /锁定本轮/.test(d.textContent))?.click();
+  await wait(30);
+  ok(
+    rows.length === 5 && rows[3].mode === "fixed" && rows[3].lora === LORAS[1] && rows[4].lora === LORAS[2],
+    "锁定后随机行被替换成 2 个固定行：" + rows.map((r) => r.lora || r.query).join(" / ")
+  );
+  // 锁定不能把查询条件扔掉，否则再点「文本查询」拿到的是空行，
+  // 空行点确定会被校验拦住 —— 看起来就像「锁定后转不回随机」。
+  ok(
+    rows[3].query === q0 && String(rows[3].count ?? "") === c0,
+    `锁定后保留原查询条件（${q0} / ${c0} → ${rows[3].query} / ${rows[3].count}）`
+  );
+
+  // 23. 随机 OFF → 随机行变暗
+  rows.push({ on: true, mode: "random", query: "流萤", count: "1", strength: 0.85 });
+  panel.refresh();
+  api.setRandomOn(false);
+  await wait(20);
+  const lastRowEl = $$(".ak-row", rowsBox)[rows.length - 1];
+  ok(lastRowEl.classList.contains("muted"), "随机 OFF 时随机行加 muted");
+  api.setRandomOn(true);
+  await wait(20);
+
+  // 24. 同一个浮窗重复点开不会叠出两层
+  api.addFiles();
+  await wait(40);
+  api.addFiles();
+  await wait(40);
+  ok($$(".ak-fw").length === 1, "重复点「添加 LoRA」只保留 1 个浮窗（" + $$(".ak-fw").length + "）");
+  closeAllPopups();
+  await wait(20);
+  ok($$(".ak-fw").length === 0, "closeAllPopups 清空所有浮窗");
+
+  // 25. 关父浮窗时，从它派生的子浮窗要一起收掉（否则留下孤儿窗）
+  api.editQuery(3);
+  await wait(60);
+  const pfw = $(".ak-fw");
+  const sBtn = $$(".ak-qrow .ak-btn", pfw).find((b) => /选择范围/.test(b.textContent));
+  sBtn.click();
+  await wait(80);
+  ok($$(".ak-fw").length === 2, "查询窗 + 范围窗 = " + $$(".ak-fw").length + " 层");
+  $$(".ak-fw-x")[0].click(); // 关父窗（查询窗）
+  await wait(50);
+  ok($$(".ak-fw").length === 0, "关父窗后子窗不残留：" + $$(".ak-fw").length + " 层");
+
+  // 26. 旧数据里的脏路径（反斜杠 / 首尾斜杠 / 大小写）要能认出来，且被目录覆盖的文件不再重复计入
+  let scopeGot = null;
+  openScopePicker({
+    loras: LORAS,
+    initialDirs: ["\\Krea2-角色\\", "/Krea2-风格/"],
+    initialFiles: ["krea2-角色/流萤_角色.safetensors"],
+    onOk: (v) => { scopeGot = v; },
+  });
+  await wait(60);
+  ok(/已选 2 个目录/.test($(".ak-box-ft .sel").textContent), "脏路径归一化后仍能识别：" + $(".ak-box-ft .sel").textContent);
+  $(".ak-box-ft .ak-btn.pri").click();
+  await wait(40);
+  ok(
+    scopeGot && scopeGot.dirs.length === 2 && scopeGot.files.length === 0,
+    "被目录覆盖的文件不再重复记进 files：" + JSON.stringify(scopeGot)
+  );
+
+  // 27. 停用/启用行之后，行尾徽标要立刻跟着变（以前要等下一次整表重绘）
+  const rEl = $$(".ak-row", rowsBox)[rows.length - 1];
+  await wait(380);
+  const hitEl = rEl.querySelector(".ak-hit");
+  ok(!hitEl.hidden && /≈3/.test(hitEl.textContent), "启用时显示命中数：" + hitEl.textContent);
+  rEl.querySelector(".ak-dot").click();
+  ok(hitEl.hidden, "停用后徽标立刻隐藏");
+  rEl.querySelector(".ak-dot").click();
+  ok(!hitEl.hidden && /≈3/.test(hitEl.textContent), "重新启用后徽标立刻回来：" + hitEl.textContent);
+
+  // 28. 面板高度公式要和真实渲染高度对上（以前多算了 4px，底部总有一条空缝）
+  const hdH = $(".ak-hd").getBoundingClientRect().height;
+  const rowsH = $(".ak-rows").getBoundingClientRect().height;
+  const ftH = $(".ak-ft").getBoundingClientRect().height;
+  ok(
+    Math.abs(hdH + rowsH + ftH - panelHeight(rows.length)) < 2,
+    "表头+行+底栏 = " + (hdH + rowsH + ftH) + "，公式 = " + panelHeight(rows.length)
+  );
+
+  // 29. 列表重画不能把滚动条弹回顶部（几百个 LoRA 时勾一个跳一次，根本没法连着选）
+  const many = Array.from({ length: 120 }, (_, k) => `多量目录/文件_${String(k).padStart(3, "0")}.safetensors`);
+  openLoraPicker({ loras: many, multi: true, onOk: () => {} });
+  await wait(80);
+  let lst = $(".ak-list");
+  lst.scrollTop = 300;
+  const beforeTop = lst.scrollTop;
+  ok(beforeTop > 0, "选择器列表可以滚动（scrollTop=" + beforeTop + "）");
+  $(".ak-it", lst).click();
+  await wait(40);
+  lst = $(".ak-list");
+  ok(lst.scrollTop === beforeTop, "勾选后滚动位置保持：" + beforeTop + " → " + lst.scrollTop);
+  const srch = $(".ak-box-tb input");
+  srch.value = "文件_00";
+  srch.dispatchEvent(new Event("input"));
+  await wait(40);
+  ok($(".ak-list").scrollTop === 0, "换搜索词后回到顶部");
+  closeAllPopups();
+
+  // 30. 范围选择器同理
+  openScopePicker({ loras: many, initialDirs: [], onOk: () => {} });
+  await wait(80);
+  const sl = $(".ak-list");
+  sl.scrollTop = 260;
+  const sTop = sl.scrollTop;
+  sl.querySelector(".ak-it").click();
+  await wait(40);
+  ok(
+    $(".ak-list").scrollTop === sTop && sTop > 0,
+    "范围选择器勾选后滚动位置保持：" + sTop + " → " + $(".ak-list").scrollTop
+  );
+
+  closeAllPopups();
+  document.getElementById("out").textContent =
+    log.join("\n") + "\n\n" + (log.some((l) => l.startsWith("FAIL")) ? "RESULT: FAIL" : "RESULT: ALL PASS");
+}
+
+run().catch((e) => {
+  document.getElementById("out").textContent = log.join("\n") + "\nERR " + e.message + "\n" + e.stack;
+});
+</script>
+</body>
+</html>

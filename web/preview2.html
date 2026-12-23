@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Power LoRA Loader · 面板预览</title>
+<style>
+  html,body{margin:0;height:100%;background:#1b1b1b;
+    font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;color:#ddd;}
+  .stage{display:flex;justify-content:center;padding:28px 20px;}
+  .node{width:430px;background:#2a2a2a;border:1px solid #3c3c3c;border-radius:8px;
+    box-shadow:0 8px 30px rgba(0,0,0,.5);overflow:hidden;}
+  .ttl{height:30px;display:flex;align-items:center;padding:0 10px;font-size:12.5px;color:#cfcfcf;
+    background:#333;border-bottom:1px solid #3c3c3c;}
+  .slots{padding:6px 10px 2px;font-size:11.5px;color:#9a9a9a;}
+  .slots div{height:20px;display:flex;align-items:center;}
+  .slots .o{color:#c8c8c8;}
+  .tip{margin:18px auto 0;max-width:760px;color:#7f7f7f;font-size:12px;line-height:1.8;}
+  .tip b{color:#bbb;}
+</style>
+</head>
+<body>
+  <div class="stage">
+    <div>
+      <div class="node">
+        <div class="ttl">⚡ Power LoRA Loader（行式）</div>
+        <div class="slots">
+          <div>● model</div>
+          <div>● clip</div>
+          <div>info</div>
+        </div>
+        <div id="panel"></div>
+      </div>
+      <div class="tip">
+        <b>这是本地预览</b>：按钮都能点，数据只存在内存里。<br>
+        「＋ 添加 LoRA」打开多选列表（Ctrl 点选 / Shift 范围选），「＋ 查询行」加一行查询；随机行点 📁 可选抽卡范围（文件夹 / 具体 LoRA 都行），查询词可留空。<br>
+        行首圆点=启用停用，📄/🎲=切换行类型，✕=删除，权重框可直接输入；长按任意一行可拖动排序。
+      </div>
+    </div>
+  </div>
+
+<script type="module">
+  import { createPanel } from "./panel_ui.js";
+
+  const LORAS = [
+    "Krea2-风格/Krea2_Cc-MJ-影视柔光.safetensors",
+    "Krea2-风格/Krea2_Cc-MJ-风格滤镜.safetensors",
+    "Krea2-风格/Krea2-Z3ZZ4画风_v2_c1-st6000.safetensors",
+    "Krea2-角色/流萤-星穹铁道_角色.safetensors",
+    "Krea2-角色/卡提希娅-鸣潮_角色.safetensors",
+    "Krea2-角色/三月七-星穹铁道_角色.safetensors",
+    "Anima-角色/芙宁娜-原神_角色.safetensors",
+    "Anima-角色/雷电将军-原神_角色.safetensors",
+    "Moss_image/moss_Cc_添彩.safetensors",
+    "MinimaxH3/DANCE-minimax-h3.safetensors",
+    "img2.1/qwenimage2.1-HXStyle_c1-st7000--光影效果.safetensors",
+  ];
+
+  let rows = [
+    { on: true, mode: "fixed", lora: LORAS[0], strength: 0.85 },
+    { on: true, mode: "fixed", lora: LORAS[1], strength: 0.85 },
+    { on: true, mode: "random", query: "", count: "1-3", strength: 0.9,
+      dirs: ["Krea2-角色"],
+      _picked: ["流萤-星穹铁道_角色.safetensors", "卡提希娅-鸣潮_角色.safetensors"],
+      _pickedFull: ["Krea2-角色/流萤-星穹铁道_角色.safetensors", "Krea2-角色/卡提希娅-鸣潮_角色.safetensors"] },
+    { on: true, mode: "random", query: "原神 角色", count: "2", strength: 0.8 },
+  ];
+  let randomOn = true;
+
+  const root = document.getElementById("panel");
+
+  const api = {
+    getRows: () => rows,
+    getLoras: () => LORAS.concat(LORAS.map((x) => x.replace("角色/", "角色/_备选/"))),
+    getRandomOn: () => randomOn,
+    setRandomOn: (v) => { randomOn = v; api._re(); },
+    setRow: (i, patch) => { Object.assign(rows[i], patch); },
+    moveRow: (from, to) => {
+      if (from === to || from < 0 || from >= rows.length) return;
+      const [r] = rows.splice(from, 1);
+      rows.splice(Math.max(0, Math.min(rows.length, to)), 0, r);
+      api._re();
+    },
+    setMode: (i, m) => {
+      const r = rows[i];
+      r.mode = m;
+      if (m === "random" && !r.count) r.count = "2";
+      delete r._picked;
+      api._re();
+    },
+    toggleAll: () => {
+      const allOn = rows.every((r) => r.on !== false);
+      rows.forEach((r) => (r.on = !allOn));
+      api._re();
+    },
+    removeRow: (i) => {
+      rows.splice(i, 1);
+      if (!rows.length) rows.push({ on: true, mode: "fixed", lora: "", strength: 0.85 });
+      api._re();
+    },
+    roll: () => { rows.forEach((r) => delete r._picked); api._re(); },
+    pickFile: (i) => api._pick(1, ([n]) => { rows[i].mode = "fixed"; rows[i].lora = n; api._re(); }),
+    pickDirs: (i) => {
+      import("./panel_ui.js").then(({ openScopePicker }) => {
+        openScopePicker({
+          loras: api.getLoras(),
+          initialDirs: rows[i].dirs || [],
+          initialFiles: rows[i].files || [],
+          title: "抽卡范围",
+          onOk: ({ dirs, files }) => {
+            if (dirs.length) rows[i].dirs = dirs;
+            else delete rows[i].dirs;
+            if (files.length) rows[i].files = files;
+            else delete rows[i].files;
+            delete rows[i]._picked;
+            api._re();
+          },
+        });
+      });
+    },
+    addFiles: () => api._pick(0, (names) => {
+      const onlyBlank = rows.length === 1 && rows[0].mode === "fixed" && !rows[0].lora;
+      const base = onlyBlank ? [] : rows;
+      names.forEach((n) => base.push({ on: true, mode: "fixed", lora: n, strength: 0.85 }));
+      rows = base;
+      api._re();
+    }),
+    addQuery: () => api._dialog({ count: "2" }, (v) => {
+      rows = [...rows, { on: true, mode: "random", query: v.query, count: v.count,
+        exclude: v.exclude, dirs: v.dirs, files: v.files, strength: 0.85 }];
+      api._re();
+    }),
+    editQuery: (i) => api._dialog(rows[i], (v) => {
+      rows[i].mode = "random"; rows[i].query = v.query; rows[i].count = v.count;
+      if (v.exclude) rows[i].exclude = v.exclude; else delete rows[i].exclude;
+      if (v.dirs && v.dirs.length) rows[i].dirs = v.dirs; else delete rows[i].dirs;
+      if (v.files && v.files.length) rows[i].files = v.files; else delete rows[i].files;
+      delete rows[i]._picked;
+      delete rows[i]._pickedFull;
+      api._re();
+    }),
+    lockRow: (i) => {
+      const names = rows[i]._pickedFull || [];
+      if (!names.length) return;
+      const st = Number(rows[i].strength ?? 0.85);
+      rows.splice(i, 1, ...names.map((n) => ({ on: true, mode: "fixed", lora: n, strength: st })));
+      api._re();
+    },
+    // 预览页没有后端，就用子串估个命中数，让 ≈N 徽标也能看效果
+    previewCount: async (row) => {
+      const all = api.getLoras();
+      const dirs = row.dirs || [];
+      const files = row.files || [];
+      const split = (s) => String(s || "").toLowerCase().split(/[|,，;；\s]+/).filter(Boolean);
+      const terms = split(row.query);
+      const exc = split(row.exclude);
+      const hit = all.filter((f) => {
+        const low = f.toLowerCase();
+        if (exc.some((t) => low.includes(t))) return false;
+        if ((dirs.length || files.length) &&
+            !(dirs.some((d) => low.startsWith(String(d).toLowerCase() + "/")) || files.includes(f))) return false;
+        return !terms.length || terms.some((t) => low.includes(t));
+      });
+      return { count: hit.length, sample: hit.slice(0, 8) };
+    },
+    _re: () => panel.refresh(),
+    _pick: async (multi, cb) => {
+      const { openLoraPicker } = await import("./panel_ui.js");
+      openLoraPicker({ loras: LORAS.concat(LORAS.map((x) => x.replace("角色/", "角色/_备选/"))),
+        multi: !multi, onOk: cb });
+    },
+    _dialog: async (row, cb) => {
+      const { openQueryDialog } = await import("./panel_ui.js");
+      openQueryDialog({ row, loras: api.getLoras(), onOk: cb });
+    },
+  };
+
+  const panel = createPanel(root, api);
+  window.__panel = panel;
+  window.__rows = () => rows;
+
+  // 仅供截图调试：preview2.html#picker / #query
+  if (location.hash.startsWith("#clean")) document.querySelector(".tip").style.display = "none";
+  if (location.hash === "#picker") setTimeout(() => api.addFiles(), 60);
+  if (location.hash === "#picker3") setTimeout(async () => {
+    api.addFiles();
+    await new Promise((r) => setTimeout(r, 120));
+    const its = [...document.querySelectorAll(".ak-it")];
+    its[3]?.click(); its[4]?.click();
+  }, 60);
+  if (location.hash === "#query") setTimeout(() => api.addQuery(), 60);
+  if (location.hash === "#dirpick") setTimeout(() => api.pickDirs(2), 60);
+</script>
+</body>
+</html>
