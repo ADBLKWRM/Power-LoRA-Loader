@@ -10,7 +10,7 @@ LoRA Roulette — ComfyUI 固定 + 随机 LoRA 加载器
 许可：MIT
 """
 
-__version__ = "1.4.1"
+__version__ = "1.4.2"
 
 import os
 import re
@@ -39,6 +39,29 @@ def _to_slash(p: str) -> str:
 
 def _to_native(p: str) -> str:
     return p.replace("/", os.sep)
+
+
+def _safe_lora_path(rel):
+    r"""
+    folder_paths.get_full_path("loras", ...) 的安全包装，失败返回 None。
+
+    Windows 下 UNC / 异常路径（如 \\server\share\x）会让它内部（ntpath.relpath）
+    抛 ValueError：不接住的话 /run 路径拖垮整图提交、/triggers 路由直接 500。
+    返回 None 时由调用点按「文件缺失」处理。
+    """
+    try:
+        return folder_paths.get_full_path("loras", _to_native(str(rel)))
+    except (ValueError, OSError):
+        return None
+
+
+def _safe_mtime(full):
+    """os.path.getmtime 的安全包装：isfile 与 getmtime 之间文件仍可能被删 /
+    被占用，竞态失败返回 None，由调用点按「文件缺失 / 无触发词」处理。"""
+    try:
+        return os.path.getmtime(full)
+    except OSError:
+        return None
 
 
 def _terms(raw) -> list:
@@ -254,10 +277,11 @@ def _row_trigger(row: dict, rel_name: str) -> str:
     """
     if isinstance(row.get("trigger"), str):
         return row["trigger"].strip()
-    full = folder_paths.get_full_path("loras", _to_native(rel_name))
-    if not full or not os.path.isfile(full):
+    full = _safe_lora_path(rel_name)
+    mt = _safe_mtime(full) if full and os.path.isfile(full) else None
+    if mt is None:
         return ""
-    return _lora_trigger(full, os.path.getmtime(full))
+    return _lora_trigger(full, mt)
 
 
 def _folder_options() -> list:
@@ -518,13 +542,20 @@ def _draw_random_rows(rows, seed, random_on=True):
             tag = "📄指定"
 
         # 提交时已经抽好的（钩子写回的 _ak_pick）：直接用，不再摇第二次
+        # 但手贴 API JSON 时这里可能是旧批次 / 手写的：按当前候选集过滤、
+        # 再按 count 上限裁剪（"2"→至多 2 个，"1-3"→至多 3 个），
+        # 与下面摇新的共用同一套 cands / _parse_count，避免两套语义漂移。
         pre = row.get("_ak_pick")
         if isinstance(pre, list) and pre:
-            pre = [str(x) for x in pre if str(x).strip()]
+            _, hi, _ = _parse_count(row.get("count", 1))
+            cand_set = {c.lower() for c in cands}
+            pre = [_to_slash(str(x)) for x in pre if str(x).strip()]
             picked = [x for x in pre
-                      if x.lower() not in fixed_used and x.lower() not in rand_used]
+                      if x.lower() in cand_set
+                      and x.lower() not in fixed_used and x.lower() not in rand_used]
+            picked = picked[:hi]
             if not picked:
-                warns.append(f"第 {idx} 行预抽结果为空或已被占用，本轮跳过")
+                warns.append(f"第 {idx} 行预抽结果为空、不在当前候选集或已被占用，本轮跳过")
                 skipped += 1
                 continue
             rand_used.update(p.lower() for p in picked)
@@ -664,11 +695,12 @@ class AK_RandomLoraLoader:
             pos = rng.randrange(len(cands))
 
         name = cands[pos]
-        full = folder_paths.get_full_path("loras", _to_native(name))
-        if not full or not os.path.isfile(full):
+        full = _safe_lora_path(name)
+        mt = _safe_mtime(full) if full and os.path.isfile(full) else None
+        if mt is None:
             raise FileNotFoundError(f"[随机LoRA] 文件不存在：{name}")
 
-        lora = _load_lora_file(full, os.path.getmtime(full))
+        lora = _load_lora_file(full, mt)
 
         if strength_model == 0 and strength_clip == 0:
             out_model, out_clip = model, clip
@@ -785,15 +817,16 @@ class AK_MultiLoraLoader:
                 skipped += 1
                 continue
 
-            full = folder_paths.get_full_path("loras", _to_native(name))
-            if not full or not os.path.isfile(full):
+            full = _safe_lora_path(name)
+            mt = _safe_mtime(full) if full and os.path.isfile(full) else None
+            if mt is None:
                 raise FileNotFoundError(
                     f"[多LoRA] 第 {i} 槽的文件不存在：{name}\n"
                     f"  解析路径：{full}\n"
                     f"  可能文件被移动或重命名了，请在该槽重新选一次。"
                 )
 
-            lora = _load_lora_file(full, os.path.getmtime(full))
+            lora = _load_lora_file(full, mt)
             out_model, out_clip = comfy.sd.load_lora_for_models(
                 out_model, out_clip, lora, weight, weight * float(clip_scale)
             )
@@ -862,8 +895,12 @@ class AK_PowerLoraLoader:
     def IS_CHANGED(cls, lora_data="[]", seed=0, random_on=True, **kwargs):
         # seed 变化 / 开关变化 / 行数据变化 都要重算；否则命中缓存直接跳过。
         # 末尾的 LoRA 数量同理：抽中的文件被删掉时要能重新抽，而不是继续用旧结果。
+        # seed 被接线时传进来的是 [node_id, slot] 列表，int() 会抛 TypeError
+        # → ComfyUI 兜成 NaN（本节点缓存永久失效 + 警告刷屏），所以安全转换：
+        # 数值直接用，其它（含接线）退化成字符串 —— 换接线同样会重算。
+        seed_key = seed if isinstance(seed, (int, float)) else str(seed)
         return (
-            f"{lora_data}|{int(seed)}|{int(bool(random_on))}|{_loras_rev()}"
+            f"{lora_data}|{seed_key}|{int(bool(random_on))}|{_loras_rev()}"
         )
 
     def run(self, model, seed=0, lora_data="[]", random_on=True, clip=None):
@@ -876,6 +913,18 @@ class AK_PowerLoraLoader:
             )
         if not isinstance(rows, list):
             raise ValueError("[PowerLoRA] lora_data 应为 JSON 数组")
+
+        # 钩子跑过没跑过的判据：提交钩子会把预抽结果写回行的 _ak_pick（随机行），
+        # 注入成功后还会给贡献触发词的行写 _ak_injected（含纯固定行）。
+        # 两个标记都没有 = 钩子没跑/没注入；老版 ComfyUI 没挂钩子时不会有标记。
+        hook_ran = any(
+            isinstance(r, dict)
+            and (
+                (isinstance(r.get("_ak_pick"), list) and r["_ak_pick"])
+                or r.get("_ak_injected")
+            )
+            for r in rows
+        )
 
         out_model, out_clip = model, clip
         applied, missing, warns, picks = [], [], [], []
@@ -903,11 +952,12 @@ class AK_PowerLoraLoader:
 
                 loaded = []
                 for name in p["names"]:
-                    full = folder_paths.get_full_path("loras", _to_native(name))
-                    if not full or not os.path.isfile(full):
+                    full = _safe_lora_path(name)
+                    mt = _safe_mtime(full) if full and os.path.isfile(full) else None
+                    if mt is None:
                         warns.append(f"第 {idx} 行→文件不存在，已跳过：{name}")
                         continue
-                    lora = _load_lora_file(full, os.path.getmtime(full))
+                    lora = _load_lora_file(full, mt)
                     out_model, out_clip = comfy.sd.load_lora_for_models(
                         out_model, out_clip, lora, weight, weight
                     )
@@ -937,12 +987,13 @@ class AK_PowerLoraLoader:
                 skipped += 1
                 continue
 
-            full = folder_paths.get_full_path("loras", _to_native(name))
-            if not full or not os.path.isfile(full):
+            full = _safe_lora_path(name)
+            mt = _safe_mtime(full) if full and os.path.isfile(full) else None
+            if mt is None:
                 missing.append(f"第 {idx} 行 → {name}")
                 continue
 
-            lora = _load_lora_file(full, os.path.getmtime(full))
+            lora = _load_lora_file(full, mt)
             out_model, out_clip = comfy.sd.load_lora_for_models(
                 out_model, out_clip, lora, weight, weight
             )
@@ -975,7 +1026,11 @@ class AK_PowerLoraLoader:
                 if t.lower() not in seen_t:
                     seen_t.add(t.lower())
                     uniq_t.append(t)
-            info += "  ⚡ 触发词已注入：" + ", ".join(uniq_t)
+            if hook_ran:
+                info += "  ⚡ 触发词已注入：" + ", ".join(uniq_t)
+            else:
+                info += ("  ⚡ 触发词已识别、注入未确认"
+                         "（钩子未挂钩子或本轮无正向链）：" + ", ".join(uniq_t))
 
         ui = {"ak_picks": [json.dumps(picks, ensure_ascii=False)]}
         return {"ui": ui, "result": (out_model, out_clip, info)}
@@ -1165,6 +1220,7 @@ def _inject_impl(json_data):
         return json_data
 
     triggers, seen = [], set()
+    pending_inject = []  # [(ins, rows, contrib行下标)]，插入成功后才写回 _ak_injected
 
     def add(t):
         t = str(t or "").strip().strip(",").strip()
@@ -1196,6 +1252,7 @@ def _inject_impl(json_data):
         if changed:
             ins["lora_data"] = json.dumps(rows, ensure_ascii=False)
 
+        contrib = []  # 本节点里产出了可读触发词的行下标
         for idx, row in enumerate(rows, 1):
             if not isinstance(row, dict) or not row.get("on", True):
                 continue
@@ -1209,7 +1266,12 @@ def _inject_impl(json_data):
                 nm = str(row.get("lora") or "").strip()
                 got = [nm] if nm else []
             for nm in got:
+                before = len(triggers)
                 add(_row_trigger(row, nm))
+                if len(triggers) > before:
+                    contrib.append(idx)
+        if contrib:
+            pending_inject.append((ins, rows, contrib))
 
     if not triggers:
         return json_data
@@ -1222,6 +1284,7 @@ def _inject_impl(json_data):
 
     text = ", ".join(triggers)
     used_ids = set()
+    touched = False  # 至少更新/插入了一个注入节点才算"注入成功"
 
     for nid in sorted(pos):
         node = prompt.get(nid)
@@ -1243,6 +1306,7 @@ def _inject_impl(json_data):
             prev_id = old[0]
         if prev_id:
             prompt[prev_id].setdefault("inputs", {})["triggers"] = text
+            touched = True
             continue
 
         new_id = _next_node_id(prompt, used_ids)
@@ -1251,6 +1315,16 @@ def _inject_impl(json_data):
             "inputs": {"triggers": text, "text": old},
         }
         ins["text"] = [new_id, 0]
+        touched = True
+
+    # 注入真的发生了，才给贡献了触发词的行写 _ak_injected 标记：
+    # run() 靠它如实报告"已注入"（纯固定行工作流没有 _ak_pick，靠这个标记）。
+    if touched and pending_inject:
+        for ins_l, rows_l, contrib_l in pending_inject:
+            for idx in contrib_l:
+                if 1 <= idx <= len(rows_l) and isinstance(rows_l[idx - 1], dict):
+                    rows_l[idx - 1]["_ak_injected"] = True
+            ins_l["lora_data"] = json.dumps(rows_l, ensure_ascii=False)
 
     return json_data
 
@@ -1261,6 +1335,8 @@ def _install_prompt_hook():
 
         ps = PromptServer.instance
         if not hasattr(ps, "on_prompt_handlers"):
+            print("[LoRA Roulette] 触发词自动注入未启用：当前 ComfyUI 没有 on_prompt_handlers"
+                  "（版本过旧），可手动串 AK_TriggerInject 节点")
             return
         # 热重载时别重复挂（挂两次会往同一个节点插两层）
         for h in ps.on_prompt_handlers:
@@ -1379,10 +1455,11 @@ def _register_routes():
             def work():
                 out = {}
                 for rel in names:
-                    full = folder_paths.get_full_path("loras", _to_native(rel))
-                    if not full or not os.path.isfile(full):
-                        continue
-                    t = _lora_trigger(full, os.path.getmtime(full))
+                    full = _safe_lora_path(rel)
+                    mt = _safe_mtime(full) if full and os.path.isfile(full) else None
+                    if mt is None:
+                        continue  # 解析失败 / 文件缺失：跳过该条目，别 500
+                    t = _lora_trigger(full, mt)
                     if t:
                         out[rel] = t
                 return out

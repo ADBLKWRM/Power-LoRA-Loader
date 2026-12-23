@@ -14,74 +14,91 @@
 export const ROW_H = 28;
 export const HEAD_H = 26;
 export const FOOT_H = 28;
+/** lora_data 解析失败提示条的高度（错误条显示时面板/节点要加高这一点） */
+export const ERR_H = 30;
 
 const CSS_ID = "ak-pl-style";
 
 const CSS = `
-.ak-pl{--ak-blue:#4a9eff;--ak-purple:#c49bff;--ak-line:#3d3d3d;
-  width:100%;display:flex;flex-direction:column;
+:root{--ak-blue:#4a9eff;--ak-purple:#c49bff;--ak-line:#3d3d3d;
+  --ak-fg:#dcdcdc;--ak-fg2:#e2e2e2;--ak-fg3:#eee;--ak-mut:#9a9a9a;--ak-dim:#7c7c7c;
+  --ak-surf:#242424;--ak-surf2:#2a2a2a;--ak-surf3:#2c2c2c;--ak-surf4:#302a3b;--ak-surf5:#2f2f2f;
+  --ak-in:#1c1c1c;--ak-in2:#1a1a1a;
+  --ak-line2:#4a4a4a;--ak-line3:#454545;--ak-line4:#414141;
+  --ak-hover:rgba(255,255,255,.055);--ak-hover2:#333;--ak-hover3:#3a3a3a;--ak-btn-h:#3d3d3d;
+  --ak-dot:#3a3a3a;--ak-dot-line:#5f5f5f;--ak-knob:#9a9a9a;
+  --ak-shadow:rgba(0,0,0,.6);}
+/* 亮色主题：akApplyTheme() 探到 ComfyUI 亮色调色板时给 <html> 挂 ak-pl-light（见下方探测函数） */
+:root.ak-pl-light{--ak-line:#c9c9c9;
+  --ak-fg:#3b3b3b;--ak-fg2:#333;--ak-fg3:#1a1a1a;--ak-mut:#666;--ak-dim:#9a9a9a;
+  --ak-surf:#fff;--ak-surf2:#fff;--ak-surf3:#f0f0f0;--ak-surf4:#ece5f5;--ak-surf5:#f5f5f5;
+  --ak-in:#fff;--ak-in2:#fff;
+  --ak-line2:#bdbdbd;--ak-line3:#c4c4c4;--ak-line4:#c4c4c4;
+  --ak-hover:rgba(0,0,0,.05);--ak-hover2:#ececec;--ak-hover3:#e3e3e3;--ak-btn-h:#e0e0e0;
+  --ak-dot:#c9c9c9;--ak-dot-line:#aaa;--ak-knob:#777;
+  --ak-shadow:rgba(0,0,0,.18);}
+.ak-pl{width:100%;display:flex;flex-direction:column;
   font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
-  font-size:12px;color:#dcdcdc;user-select:none;overflow:hidden;}
+  font-size:12px;color:var(--ak-fg);user-select:none;overflow:hidden;}
 .ak-pl button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer;}
 .ak-hd{height:26px;display:flex;align-items:center;gap:6px;padding:0 8px;flex:0 0 auto;}
 .ak-grow{flex:1 1 auto;}
-.ak-tag{height:19px;padding:0 8px;border-radius:10px;background:#2c2c2c;border:1px solid #3d3d3d;
-  font-size:11px;color:#b0b0b0;display:flex;align-items:center;gap:3px;white-space:nowrap;}
-.ak-tag:hover{background:#383838;border-color:#4d4d4d;}
+.ak-tag{height:19px;padding:0 8px;border-radius:10px;background:var(--ak-surf3);border:1px solid var(--ak-line);
+  font-size:11px;color:var(--ak-mut);display:flex;align-items:center;gap:3px;white-space:nowrap;}
+.ak-tag:hover{background:var(--ak-hover3);border-color:var(--ak-line2);}
 .ak-tag.on{background:#3a2c52;border-color:#6d4fa0;color:#dcc7ff;}
 .ak-rows{flex:0 0 auto;display:flex;flex-direction:column;}
 .ak-row{height:28px;display:flex;align-items:center;gap:4px;padding:0 7px;border-radius:4px;
   touch-action:none;}
-.ak-row:hover{background:rgba(255,255,255,.055);}
+.ak-row:hover{background:var(--ak-hover);}
 /* 长按待拖拽：淡紫底 + 内描边，提示"已经抓住了" */
 .ak-row.ak-hold{background:rgba(196,155,255,.14);box-shadow:inset 0 0 0 1px rgba(196,155,255,.5);}
 /* 拖动中的占位条（虚线槽），宽度由脚本内联 */
 .ak-ph{flex:0 0 auto;border-radius:4px;border:1px dashed #7d5cb8;
   background:rgba(196,155,255,.10);pointer-events:none;}
-/* 被拿起来的行：脱离面板浮在鼠标下面（变量要重新声明，离开 .ak-pl 会丢） */
-.ak-row.ak-dragging{--ak-blue:#4a9eff;--ak-purple:#c49bff;--ak-line:#3d3d3d;
-  box-sizing:border-box;pointer-events:none;opacity:.97;
-  background:#302a3b;border-radius:5px;
-  box-shadow:0 10px 28px rgba(0,0,0,.6),0 0 0 1px #7d5cb8;
+/* 被拿起来的行：脱离面板浮在鼠标下面（变量都定义在 :root，离开 .ak-pl 不会丢） */
+.ak-row.ak-dragging{box-sizing:border-box;pointer-events:none;opacity:.97;
+  background:var(--ak-surf4);border-radius:5px;
+  box-shadow:0 10px 28px var(--ak-shadow),0 0 0 1px #7d5cb8;
   font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
-  font-size:12px;color:#dcdcdc;}
+  font-size:12px;color:var(--ak-fg);}
 .ak-row.off .ak-name,.ak-row.off .ak-in{opacity:.5;}
 .ak-row.off .ak-chip{opacity:.45;}
 /* 左右滑动开关：轨道 + 滑块 */
 .ak-dot{position:relative;box-sizing:border-box;width:28px;height:15px;border-radius:8px;
   flex:0 0 auto;margin-right:5px;padding:0;cursor:pointer;
-  border:1px solid #5f5f5f;background:#3a3a3a;
+  border:1px solid var(--ak-dot-line);background:var(--ak-dot);
   transition:background .16s ease,border-color .16s ease;}
 .ak-dot::after{content:"";position:absolute;left:1px;top:1px;width:11px;height:11px;
-  border-radius:50%;background:#9a9a9a;
+  border-radius:50%;background:var(--ak-knob);
   transition:transform .16s ease,background .16s ease;}
-.ak-dot:hover{border-color:#8a8a8a;}
+.ak-dot:hover{border-color:var(--ak-mut);}
 .ak-dot.on{background:var(--ak-blue);border-color:#8cc4ff;}
 .ak-dot.on::after{transform:translateX(13px);background:#fff;}
 .ak-row.rnd .ak-dot.on{background:var(--ak-purple);border-color:#e2d0ff;}
 .ak-chip{width:22px;height:19px;border-radius:4px;display:flex;align-items:center;
-  justify-content:center;font-size:11px;flex:0 0 auto;opacity:.85;color:#bfbfbf;}
-.ak-chip:hover{background:#3a3a3a;color:#fff;}
+  justify-content:center;font-size:11px;flex:0 0 auto;opacity:.85;color:var(--ak-fg);}
+.ak-chip:hover{background:var(--ak-hover3);color:#fff;}
 .ak-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  color:#e2e2e2;padding:0 2px;cursor:pointer;}
-.ak-name.empty{color:#7c7c7c;font-style:italic;}
+  color:var(--ak-fg2);padding:0 2px;cursor:pointer;}
+.ak-name.empty{color:var(--ak-dim);font-style:italic;}
 .ak-name:hover{color:#9ecbff;}
 /* 触发词徽章：只是一个提示，宽度固定，不挤占名字的省略号布局 */
 .ak-trig{color:#ffcf5c;flex:0 0 auto;margin-right:3px;font-size:11px;}
-.ak-in{height:20px;border:1px solid #414141;border-radius:4px;background:#1c1c1c;color:#eee;
+.ak-in{height:20px;border:1px solid var(--ak-line4);border-radius:4px;background:var(--ak-in);color:var(--ak-fg3);
   padding:0 6px;font:inherit;outline:none;min-width:0;}
 .ak-in:focus{border-color:#5a87bf;}
 .ak-in.q{flex:1 1 auto;color:#e6d8ff;}
 .ak-in.q::placeholder{color:#6f6a78;}
 .ak-in.cnt{width:42px;text-align:center;padding:0 2px;color:#c8b0ff;}
-.ak-in.w{width:46px;text-align:center;padding:0 2px;color:#f0f0f0;}
+.ak-in.w{width:46px;text-align:center;padding:0 2px;color:var(--ak-fg3);}
 .ak-wgrp{display:flex;align-items:center;gap:1px;flex:0 0 auto;}
-.ak-wbtn{width:14px;height:20px;border-radius:3px;color:#9a9a9a;font-size:9px;
+.ak-wbtn{width:14px;height:20px;border-radius:3px;color:var(--ak-mut);font-size:9px;
   display:flex;align-items:center;justify-content:center;flex:0 0 auto;}
-.ak-wbtn:hover{background:#3f3f3f;color:#fff;}
+.ak-wbtn:hover{background:var(--ak-hover3);color:#fff;}
 .ak-wbtn:active{background:#54739b;color:#fff;}
 .ak-in::-webkit-outer-spin-button,.ak-in::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
-.ak-del{width:18px;height:18px;border-radius:4px;color:#8a8a8a;font-size:13px;line-height:1;
+.ak-del{width:18px;height:18px;border-radius:4px;color:var(--ak-mut);font-size:13px;line-height:1;
   display:flex;align-items:center;justify-content:center;flex:0 0 auto;}
 .ak-del:hover{background:#5a2a2a;color:#ff9b9b;}
 .ak-hit{font-size:10.5px;color:var(--ak-purple);flex:0 0 auto;opacity:.9;font-variant-numeric:tabular-nums;}
@@ -92,20 +109,27 @@ const CSS = `
 /* 随机行的"抽卡目录"按钮：没选=灰，选了=紫色并显示目录数 */
 .ak-dirbtn{width:auto;min-width:22px;padding:0 3px;gap:1px;font-size:10px;}
 .ak-dirbtn.on{background:#3a2c52;color:#dcc7ff;opacity:1;}
-.ak-dirbtn:hover{background:#3f3f3f;color:#fff;}
+.ak-dirbtn:hover{background:var(--ak-hover3);color:#fff;}
 .ak-dirsum{flex:1 1 auto;min-width:0;color:#cfc0ee;font-size:11.5px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:4px;}
-.ak-dirsum.none{color:#7a7a7a;}
-.ak-it .cntx{margin-left:auto;color:#8a8a8a;font-size:10.5px;flex:0 0 auto;}
+.ak-dirsum.none{color:var(--ak-dim);}
+.ak-it .cntx{margin-left:auto;color:var(--ak-mut);font-size:10.5px;flex:0 0 auto;}
 .ak-ft{height:28px;display:flex;align-items:center;gap:10px;padding:0 10px;flex:0 0 auto;}
 .ak-ft button{color:#8fbbff;font-size:11.5px;}
 .ak-ft button:hover{color:#cfe3ff;}
 .ak-ft .ak-sp{flex:1 1 auto;}
+/* lora_data 解析失败的提示条（只读期间显示） */
+.ak-errbar{display:flex;align-items:center;gap:8px;padding:6px 10px;margin:0 7px 4px;flex:0 0 auto;
+  background:rgba(224,138,138,.12);border:1px solid #8a4a4a;border-radius:4px;
+  color:#e8b0b0;font-size:11.5px;}
+.ak-errbar button{color:#ffcf5c;white-space:nowrap;}
+.ak-errbar button:hover{text-decoration:underline;}
+.ak-errbar button[disabled]{opacity:.45;cursor:default;}
 
 /* ---------- 弹出菜单 ---------- */
-.ak-menu{position:fixed;z-index:100101;background:#2a2a2a;border:1px solid #4a4a4a;border-radius:8px;
-  padding:4px;box-shadow:0 10px 28px rgba(0,0,0,.6);min-width:158px;}
-.ak-menu div{padding:7px 10px;border-radius:5px;font-size:12px;cursor:pointer;color:#ddd;white-space:nowrap;}
+.ak-menu{position:fixed;z-index:100101;background:var(--ak-surf2);border:1px solid var(--ak-line2);border-radius:8px;
+  padding:4px;box-shadow:0 10px 28px var(--ak-shadow);min-width:158px;}
+.ak-menu div{padding:7px 10px;border-radius:5px;font-size:12px;cursor:pointer;color:var(--ak-fg);white-space:nowrap;}
 .ak-menu div:hover{background:#3a4a63;}
 .ak-menu div.danger{color:#e08a8a;}
 .ak-menu div.danger:hover{background:#4a2a2a;}
@@ -113,71 +137,132 @@ const CSS = `
 /* ---------- 可拖动浮窗（不是遮罩弹窗：点外面不会关，也不会挡住整块画布） ---------- */
 .ak-fw{position:fixed;z-index:100010;display:flex;flex-direction:column;
   max-height:86vh;max-width:calc(100vw - 8px);min-width:280px;
-  background:#242424;border:1px solid #4a4a4a;border-radius:10px;
+  background:var(--ak-surf);border:1px solid var(--ak-line2);border-radius:10px;
   box-shadow:0 18px 60px rgba(0,0,0,.7),0 0 0 1px rgba(0,0,0,.4);overflow:hidden;
-  font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;font-size:12px;color:#dcdcdc;}
+  font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;font-size:12px;color:var(--ak-fg);}
 .ak-fw-hd{height:34px;display:flex;align-items:center;gap:8px;padding:0 6px 0 10px;
-  background:#2f2f2f;border-bottom:1px solid #3a3a3a;flex:0 0 auto;
+  background:var(--ak-surf5);border-bottom:1px solid var(--ak-line);flex:0 0 auto;
   cursor:move;user-select:none;touch-action:none;}
 .ak-fw-hd:active{cursor:grabbing;}
-.ak-fw-grip{color:#6d6d6d;font-size:13px;letter-spacing:1px;flex:0 0 auto;}
-.ak-fw-t{font-size:12.5px;color:#eee;font-weight:600;white-space:nowrap;
+.ak-fw-grip{color:var(--ak-dim);font-size:13px;letter-spacing:1px;flex:0 0 auto;}
+.ak-fw-t{font-size:12.5px;color:var(--ak-fg3);font-weight:600;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis;}
-.ak-fw-n{color:#8a8a8a;font-size:11px;white-space:nowrap;flex:0 0 auto;}
-.ak-fw-x{width:22px;height:22px;border-radius:5px;color:#9a9a9a;font-size:13px;flex:0 0 auto;
+.ak-fw-n{color:var(--ak-mut);font-size:11px;white-space:nowrap;flex:0 0 auto;}
+.ak-fw-x{width:22px;height:22px;border-radius:5px;color:var(--ak-mut);font-size:13px;flex:0 0 auto;
   display:flex;align-items:center;justify-content:center;cursor:pointer;background:none;border:none;}
 .ak-fw-x:hover{background:#5a2a2a;color:#ff9b9b;}
 .ak-fw-body{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;}
-.ak-box-tb{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid #333;
+.ak-box-tb{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--ak-line);
   flex:0 0 auto;}
-.ak-box-tb input[type=text]{flex:1;padding:8px 10px;background:#1a1a1a;border:1px solid #454545;
-  border-radius:6px;color:#eee;outline:none;font:inherit;font-size:13px;}
+.ak-box-tb input[type=text]{flex:1;padding:8px 10px;background:var(--ak-in2);border:1px solid var(--ak-line3);
+  border-radius:6px;color:var(--ak-fg3);outline:none;font:inherit;font-size:13px;}
 .ak-box-tb input[type=text]:focus{border-color:#5a87bf;}
 .ak-btn{padding:7px 14px;border-radius:6px;cursor:pointer;font:inherit;font-size:12px;
-  background:#333;border:1px solid #4a4a4a;color:#ccc;white-space:nowrap;}
-.ak-btn:hover{background:#3d3d3d;}
+  background:var(--ak-hover2);border:1px solid var(--ak-line2);color:var(--ak-fg);white-space:nowrap;}
+.ak-btn:hover{background:var(--ak-btn-h);}
 .ak-btn.pri{background:#3b5f8a;border-color:#5a87bf;color:#eaf2ff;}
 .ak-btn.pri:hover{background:#456f9f;}
 .ak-list{overflow:auto;padding:4px 6px;flex:1;min-height:120px;max-height:60vh;}
 .ak-it{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:5px;cursor:pointer;font-size:12px;}
-.ak-it:hover{background:#333;}
+.ak-it:hover{background:var(--ak-hover2);}
 .ak-it.sel{background:rgba(74,158,255,.12);}
 .ak-it.sel:hover{background:rgba(74,158,255,.2);}
 /* 被已选目录「顺带包含」的文件：变暗 + ⊂，不算显式选中 */
 .ak-it.inc{opacity:.55;}
 .ak-it.inc .cb{color:#8fb6d8;font-size:11px;}
-.ak-it .cb{width:13px;height:13px;border:1px solid #5a5a5a;border-radius:3px;background:#1c1c1c;
+.ak-it .cb{width:13px;height:13px;border:1px solid var(--ak-dot-line);border-radius:3px;background:var(--ak-in);
   flex:0 0 auto;display:flex;align-items:center;justify-content:center;font-size:10px;color:#0d0d0d;}
 .ak-it.sel .cb{background:#4a9eff;border-color:#7fb8ff;}
-.ak-it .dir{color:#7d7d7d;}
-.ak-it .base{color:#e8e8e8;}
+.ak-it .dir{color:var(--ak-dim);}
+.ak-it .base{color:var(--ak-fg2);}
 .ak-it .mark{margin-left:auto;font-size:10.5px;color:#6f9;opacity:.75;}
-.ak-empty{padding:16px;color:#777;font-size:12px;}
-.ak-box-ft{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid #333;}
-.ak-box-ft .sel{color:#9a9a9a;font-size:11.5px;}
+.ak-empty{padding:16px;color:var(--ak-dim);font-size:12px;}
+.ak-box-ft{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--ak-line);}
+.ak-box-ft .sel{color:var(--ak-mut);font-size:11.5px;}
 .ak-box-ft .grow{flex:1 1 auto;}
-.ak-qtip{color:#7d7d7d;font-size:11px;line-height:1.6;}
+.ak-qtip{color:var(--ak-dim);font-size:11px;line-height:1.6;}
 .ak-qrow{display:flex;align-items:center;gap:8px;padding:5px 14px;}
-.ak-qrow .lb{color:#9a9a9a;font-size:11.5px;white-space:nowrap;min-width:52px;}
-.ak-qrow input{flex:1;padding:7px 9px;background:#1a1a1a;border:1px solid #454545;border-radius:6px;
-  color:#eee;outline:none;font:inherit;font-size:12.5px;}
+.ak-qrow .lb{color:var(--ak-mut);font-size:11.5px;white-space:nowrap;min-width:52px;}
+.ak-qrow input{flex:1;padding:7px 9px;background:var(--ak-in2);border:1px solid var(--ak-line3);border-radius:6px;
+  color:var(--ak-fg3);outline:none;font:inherit;font-size:12.5px;}
 .ak-qrow input:focus{border-color:#8d66c8;}
 `;
 
 export function injectCSS() {
-  if (document.getElementById(CSS_ID)) return;
-  const s = document.createElement("style");
-  s.id = CSS_ID;
-  s.textContent = CSS;
-  document.head.appendChild(s);
+  if (!document.getElementById(CSS_ID)) {
+    const s = document.createElement("style");
+    s.id = CSS_ID;
+    s.textContent = CSS;
+    document.head.appendChild(s);
+  }
+  akApplyTheme();
+}
+
+/* ------------------------------------------------------------ 主题探测 */
+
+let themeWatched = false;
+
+/**
+ * ComfyUI（1.5x 前端，本机 comfyui_frontend_package 1.58.5 实测）没有 .light / data-theme
+ * 这类稳定类名，它走「调色板」机制：loadColorPalette() 把 --background/--foreground 等
+ * 主题变量以行内样式写到 <html> 上，applyPaletteTheme() 同时把 html 的 colorScheme 置成
+ * light / dark（亮色调色板带 light_theme:true，如内置 "Light"）。
+ * 所以最可靠的探测 = <html> 的计算样式 colorScheme；拿不到就退回 --background /
+ * 老版 --bg-color 的亮度判断。什么都探不到 → 保持暗色（无回归）。
+ */
+function akIsLightTheme() {
+  try {
+    const de = document.documentElement;
+    const cs = String(getComputedStyle(de).colorScheme || "").toLowerCase();
+    if (cs) {
+      if (cs.includes("dark")) return false;
+      if (cs.includes("light")) return true;
+    }
+    const v =
+      getComputedStyle(de).getPropertyValue("--background") ||
+      getComputedStyle(de).getPropertyValue("--bg-color") ||
+      "";
+    const m = /#([0-9a-f]{3}|[0-9a-f]{6})\b/i.exec(v);
+    if (!m) return false;
+    let h = m[1];
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    const n = parseInt(h, 16);
+    // Rec.709 相对亮度，> 0.55 算亮色
+    const lum =
+      (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+    return lum > 0.55;
+  } catch {
+    return false;
+  }
+}
+
+function akApplyTheme() {
+  try {
+    document.documentElement.classList.toggle("ak-pl-light", akIsLightTheme());
+  } catch {
+    /* 探测失败保持现状（暗色兜底） */
+  }
+  if (!themeWatched) {
+    themeWatched = true;
+    try {
+      // 切调色板 = 重写 <html> 的行内 style，变了就重探一次
+      new MutationObserver(akApplyTheme).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["style"],
+      });
+    } catch {
+      /* observer 不可用就只剩一次性探测，也不比现状差 */
+    }
+  }
 }
 
 /**
  * 面板总高度 = 表头 + 行 × N + 底栏。
  * 以前多算了 2×PAD：`.ak-pl` 本身没有 padding，那 4px 只会变成节点底部的一条空白。
+ * extra：lora_data 错误提示条之类额外占位。
  */
-export function panelHeight(nRows) {
-  return HEAD_H + nRows * ROW_H + FOOT_H;
+export function panelHeight(nRows, extra = 0) {
+  return HEAD_H + nRows * ROW_H + FOOT_H + extra;
 }
 
 /**
@@ -388,6 +473,8 @@ function buildRow(api, row, i, randomOn = true) {
 
   // 随机行右侧的小徽标：有上轮结果就显示 →N，否则显示实时命中数 ≈N
   let paintBadge = () => {};
+  // onExecuted 局部刷新入口：随机分支重画 →N 徽标；固定分支会覆盖成 paintName（⚡ 触发词标记）
+  r._akPaint = () => paintBadge();
 
   // 改了查询条件 → 上一轮的 →N 就不作数了，立刻抹掉，免得误导
   const clearPicked = () => {
@@ -491,6 +578,8 @@ function buildRow(api, row, i, randomOn = true) {
     };
     const schedule = () => {
       clearTimeout(timer);
+      // 立即作废在途响应：慢回来的旧结果不能盖掉新查询词的结果
+      ++seq;
       live = null;
       paintBadge();
       if (!randomOn || row.on === false) return;
@@ -507,12 +596,18 @@ function buildRow(api, row, i, randomOn = true) {
     };
     q.addEventListener("input", push);
     q.addEventListener("change", push);
+    // Esc 还原：push() 在 input 时已把键入内容写回 row.query，所以「还原」必须用
+    // focusin 时的快照，而不是当时的 row.query（否则 Esc 等于没按）
+    let snapQ = q.value;
+    q.addEventListener("focusin", () => (snapQ = q.value));
     q.addEventListener("keydown", (e) => {
       e.stopPropagation();
       // 回车只是收起输入框（内容早就实时写回了），不再弹窗
       if (e.key === "Enter") q.blur();
       else if (e.key === "Escape") {
-        q.value = row.query || "";
+        q.value = snapQ;
+        api.setRow(i, { query: snapQ });
+        schedule();
         q.blur();
       }
     });
@@ -535,6 +630,17 @@ function buildRow(api, row, i, randomOn = true) {
       api.setRow(i, { count: c.value.trim() || "1" });
     });
     c.addEventListener("change", pushC);
+    // 与查询框一致的 Esc 还原：focusin 快照，Escape 恢复并同步回数据
+    let snapC = c.value;
+    c.addEventListener("focusin", () => (snapC = c.value));
+    c.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        c.value = snapC;
+        api.setRow(i, { count: snapC });
+        c.blur();
+      }
+    });
     isolateKeys(c);
     r.appendChild(c);
 
@@ -574,37 +680,44 @@ function buildRow(api, row, i, randomOn = true) {
     schedule();
   } else {
     // 触发词：手填优先；trigger 是空串表示这一行关掉了注入（和「没填」不是一回事）
-    let trig = row.lora && typeof api.triggerOf === "function" ? api.triggerOf(row.lora) : "";
-    let trigNote = trig ? "（自动识别）" : "";
-    if (row.lora && typeof row.trigger === "string") {
-      if (row.trigger) {
-        trig = row.trigger;
-        trigNote = "（手填）";
-      } else {
-        trig = "";
-        trigNote = "";
-      }
-    }
     const name = el("div", "ak-name" + (row.lora ? "" : " empty"));
-    if (trig) {
-      name.appendChild(el("span", "ak-trig", "⚡"));
-      name.appendChild(document.createTextNode(row.lora));
-    } else {
-      name.textContent = row.lora ? row.lora : "（点击选择 LoRA 文件）";
-    }
-    if (!row.lora) {
-      name.title = "点击选择 LoRA 文件";
-    } else if (typeof row.trigger === "string" && !row.trigger) {
-      name.title = row.lora + "\n触发词注入：已关闭（这一行不会往提示词里加词）\n点击更换";
-    } else {
-      name.title =
-        row.lora +
-        (trig ? `\n⚡ 触发词：${trig}${trigNote}（提交时自动加到正向提示词）`
-              : "\n未识别到触发词，这一行不会注入") +
-        "\n点击更换";
-    }
+    // ⚡ 触发词标记 + 名字可重画（onExecuted 的局部刷新会用到）
+    const paintName = () => {
+      let trig = row.lora && typeof api.triggerOf === "function" ? api.triggerOf(row.lora) : "";
+      let trigNote = trig ? "（自动识别）" : "";
+      if (row.lora && typeof row.trigger === "string") {
+        if (row.trigger) {
+          trig = row.trigger;
+          trigNote = "（手填）";
+        } else {
+          trig = "";
+          trigNote = "";
+        }
+      }
+      name.className = "ak-name" + (row.lora ? "" : " empty");
+      name.textContent = "";
+      if (trig) {
+        name.appendChild(el("span", "ak-trig", "⚡"));
+        name.appendChild(document.createTextNode(row.lora));
+      } else {
+        name.textContent = row.lora ? row.lora : "（点击选择 LoRA 文件）";
+      }
+      if (!row.lora) {
+        name.title = "点击选择 LoRA 文件";
+      } else if (typeof row.trigger === "string" && !row.trigger) {
+        name.title = row.lora + "\n触发词注入：已关闭（这一行不会往提示词里加词）\n点击更换";
+      } else {
+        name.title =
+          row.lora +
+          (trig ? `\n⚡ 触发词：${trig}${trigNote}（提交时自动加到正向提示词）`
+                : "\n未识别到触发词，这一行不会注入") +
+          "\n点击更换";
+      }
+    };
+    paintName();
     name.onclick = () => api.pickFile(i);
     r.appendChild(name);
+    r._akPaint = paintName;
   }
 
   // 权重：◀ [0.85] ▶  左右按钮默认 ±0.1（按住 Shift 微调 ±0.01）
@@ -722,6 +835,8 @@ export function createPanel(root, api) {
   injectCSS();
   root.classList.add("ak-pl");
   root.style.height = panelHeight(api.getRows().length) + "px";
+  /** 与 api.getRows() 对齐的行 DOM（refresh 时重建）；paintPick 局部刷新用 */
+  let rowEls = [];
 
   const hd = el("div", "ak-hd");
   const bAll = el("button", "ak-tag", "◉ 全部");
@@ -738,6 +853,18 @@ export function createPanel(root, api) {
   bRoll.onclick = () => api.roll();
 
   hd.append(bAll, grow, bRnd, bRoll);
+
+  // lora_data 解析失败提示条（只读期间显示；api 没提供相关方法时永远隐藏）
+  const errBar = el("div", "ak-errbar");
+  errBar.style.display = "none";
+  const errText = el("span", "ak-grow", "");
+  const bErrReset = el("button", "", "清空重填");
+  bErrReset.title = "丢弃当前 lora_data 内容，从空列表重新开始（可编辑）";
+  bErrReset.onclick = () => api.resetParseError?.();
+  const bErrAck = el("button", "", "暂不处理");
+  bErrAck.title = "先保持原样（期间面板只读：编辑不会写回 lora_data）";
+  bErrAck.onclick = () => api.ackParseError?.();
+  errBar.append(errText, bErrReset, bErrAck);
 
   const rowsBox = el("div", "ak-rows");
 
@@ -839,6 +966,8 @@ export function createPanel(root, api) {
   function beginDrag(rowEl, x, y) {
     const rect = rowEl.getBoundingClientRect();
     if (!rect.width || !rowEl.parentElement) return;
+    // 拖动期间的几何缓存：move 里只按这份数据算占位槽，不再每帧遍历行调 getBoundingClientRect
+    const boxRect = rowsBox.getBoundingClientRect();
     if (document.activeElement && rowEl.contains(document.activeElement)) {
       document.activeElement.blur(); // 别让输入框抢着光标
     }
@@ -846,7 +975,10 @@ export function createPanel(root, api) {
     const scale = rect.width / (rowEl.offsetWidth || rect.width) || 1;
 
     const ph = el("div", "ak-ph");
-    ph.style.height = (rowEl.offsetHeight || ROW_H) + "px";
+    // 占位条高度 = 被拖行的「缩放后视觉高度」换算回布局高度（与下面给行做 scale 补偿同一思路）：
+    // rect.height 是屏幕上的高度，除以 scale 得到在画布容器里渲染出同样视觉高度的布局高度
+    const visualH = rect.height || (rowEl.offsetHeight || ROW_H) * scale;
+    ph.style.height = Math.round(visualH / (scale || 1)) + "px";
     rowsBox.insertBefore(ph, rowEl);
     const from = [...rowsBox.children].indexOf(ph);
 
@@ -861,7 +993,22 @@ export function createPanel(root, api) {
     rowEl.classList.add("ak-dragging");
     document.body.appendChild(rowEl);
 
-    drag = { el: rowEl, ph, from, dy: y - rect.top, w: rect.width, h: rect.height, moved: false };
+    drag = {
+      el: rowEl,
+      ph,
+      from,
+      dy: y - rect.top,
+      w: rect.width,
+      h: rect.height,
+      moved: false,
+      // 缓存的拖动起点几何（屏幕坐标）：rowH 是行的视觉高度，n 是除占位条外的行数
+      boxTop: boxRect.top,
+      boxBot: boxRect.bottom,
+      rowH: rect.height || ROW_H,
+      n: rowsBox.children.length - 1,
+      raf: 0,
+      y: 0,
+    };
     window.addEventListener("pointermove", onDragMove, true);
     window.addEventListener("pointerup", onDragEnd, true);
     window.addEventListener("pointercancel", onDragEnd, true);
@@ -875,31 +1022,53 @@ export function createPanel(root, api) {
     drag.moved = true;
     const top = Math.max(4, Math.min(window.innerHeight - drag.h - 4, ev.clientY - drag.dy));
     drag.el.style.top = top + "px";
+    // rAF 节流：pointermove 每帧可能来几十次，占位槽每帧只算一次
+    drag.y = ev.clientY;
+    if (!drag.raf) drag.raf = requestAnimationFrame(applyDragSlot);
+  }
 
-    // 占位条自己是 pointer-events:none，elementFromPoint 永远碰不到它，
-    // 所以这里直接比矩形：鼠标落在哪一行上半 → 插到它前面；越过最后一行 → 插到末尾。
-    const box = rowsBox.getBoundingClientRect();
-    if (ev.clientY < box.top - 12 || ev.clientY > box.bottom + 12) return;
-
-    let ref = null;
-    for (const k of rowsBox.children) {
-      if (k === drag.ph) continue;
-      const r = k.getBoundingClientRect();
-      if (ev.clientY < r.top + r.height / 2) {
-        ref = k;
-        break;
-      }
+  /**
+   * 用 beginDrag 缓存的几何算占位条的目标槽位（O(1)，不遍历行）。
+   * 语义与原来一致：鼠标在某一行上半 → 插到它前面；下半 → 插到它后面；
+   * 出界 12px 不动。ph 当前槽位要参与判断（ph 下面的行整体下移了一槽）。
+   */
+  function applyDragSlot() {
+    const d = drag;
+    if (!d) return;
+    d.raf = 0;
+    const y = d.y;
+    if (y < d.boxTop - 12 || y > d.boxBot + 12) return;
+    const n = d.n;
+    const u = (y - d.boxTop) / d.rowH;
+    let p;
+    if (u <= 0) p = 0;
+    else if (u >= n) p = n;
+    else {
+      const s = Math.floor(u);
+      const cur = [...rowsBox.children].indexOf(d.ph);
+      if (s === cur) return; // 鼠标悬在占位条自己那一槽：不动
+      const frac = u - s;
+      // s < cur：鼠标下是第 s 行；s > cur：ph 占了一槽，鼠标下是第 s-1 行
+      p = s < cur ? s + (frac < 0.5 ? 0 : 1) : s - (frac < 0.5 ? 1 : 0);
     }
+    // 占位条自己是 pointer-events:none，elementFromPoint 碰不到它，直接按槽位摆
+    const kids = [...rowsBox.children].filter((k) => k !== d.ph);
+    const ref = kids[p] || null;
     if (ref) {
-      if (drag.ph.nextSibling !== ref) rowsBox.insertBefore(drag.ph, ref);
-    } else if (rowsBox.lastElementChild !== drag.ph) {
-      rowsBox.appendChild(drag.ph);
+      if (d.ph.nextSibling !== ref) rowsBox.insertBefore(d.ph, ref);
+    } else if (rowsBox.lastElementChild !== d.ph) {
+      rowsBox.appendChild(d.ph);
     }
   }
 
   function onDragEnd() {
     if (!drag) return;
     const d = drag;
+    // 先把最后一帧的槽位算完再取目标下标，否则快速松手会用陈旧的占位条位置
+    if (d.raf) {
+      cancelAnimationFrame(d.raf);
+      applyDragSlot();
+    }
     const alive = d.ph.parentElement === rowsBox;
     const to = alive ? [...rowsBox.children].indexOf(d.ph) : -1;
 
@@ -918,6 +1087,7 @@ export function createPanel(root, api) {
   // 面板重绘 / 收尾时把拖拽状态清干净
   function abortDrag() {
     if (!drag) return;
+    if (drag.raf) cancelAnimationFrame(drag.raf);
     stopDragListeners();
     drag.el.remove();
     drag.ph.remove();
@@ -956,6 +1126,17 @@ export function createPanel(root, api) {
     bAll.classList.toggle("on", anyOn);
     bAll.textContent = anyOn ? "◉ 全部" : "◎ 全部";
 
+    // 错误条：lora_data 解析失败时显示（原始字符串保持不动，编辑不写回）
+    const err = typeof api.getParseError === "function" ? api.getParseError() : null;
+    errBar.style.display = err ? "flex" : "none";
+    if (err) {
+      const acked = typeof api.parseErrAcked === "function" && api.parseErrAcked();
+      errText.textContent = acked
+        ? "lora_data 无法解析 · 面板只读中（编辑暂不写回）"
+        : "lora_data 无法解析 — 面板暂为只读";
+      bErrAck.disabled = acked;
+    }
+
     rowsBox.innerHTML = "";
     rows.forEach((r, i) => {
       const rowEl = buildRow(api, r, i, on);
@@ -963,8 +1144,9 @@ export function createPanel(root, api) {
       if (r.mode === "random" && !on) rowEl.classList.add("muted");
       rowsBox.appendChild(rowEl);
     });
+    rowEls = [...rowsBox.children];
 
-    root.style.height = panelHeight(rows.length) + "px";
+    root.style.height = panelHeight(rows.length, err ? ERR_H : 0) + "px";
     api.onResize?.();
 
     // 触发词是静态信息，查一次就进缓存。只有真的拿到了新内容才重画一次 ——
@@ -980,7 +1162,25 @@ export function createPanel(root, api) {
   }
 
   refresh();
-  return { refresh, root };
+  return {
+    refresh,
+    root,
+    /**
+     * 局部刷新：只重画第 i 行的 →N 徽标 / ⚡ 触发词标记（onExecuted 用，
+     * 避免全量重建打断正在输入的查询框）。找不到行 DOM 返回 false，
+     * 由调用方回落到全量 refresh。
+     */
+    paintPick: (i) => {
+      const rowEl = rowEls[i];
+      if (!rowEl || !rowEl.isConnected || typeof rowEl._akPaint !== "function") return false;
+      try {
+        rowEl._akPaint();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
 }
 
 /* ------------------------------------------------------------ LoRA 多选器 */
@@ -1018,7 +1218,10 @@ export function openLoraPicker(opt) {
   };
   const bAllSel = el("button", "ak-btn", "全选结果");
   bAllSel.onclick = () => {
-    for (const n of filtered()) sel.add(n);
+    const its = filtered();
+    // 「全选结果」绕过 CAP：空搜索词下能一次加数千行，先确认数量再选
+    if (its.length > CAP && !confirm(`结果共 ${its.length} 个，超过显示上限 ${CAP}，确认全部加入？`)) return;
+    for (const n of its) sel.add(n);
     paint();
   };
   if (multi) tb.append(bClear, bAllSel);
@@ -1060,6 +1263,14 @@ export function openLoraPicker(opt) {
 
   const CAP = 500;
   let lastQ = "";
+  /** 本次 paint() 画出的行元素，与 filtered() 结果下标对齐（就地切换勾选状态用） */
+  const rowEls = [];
+
+  const updateSelInfo = () => {
+    if (!multi) return;
+    selInfo.textContent = `已选 ${sel.size} 个`;
+    bOk.textContent = sel.size ? `添加 ${sel.size} 个` : "添加";
+  };
 
   function paint() {
     // 换了搜索词，列表下标全变了 → 之前 Shift 区间的锚点作废
@@ -1073,13 +1284,10 @@ export function openLoraPicker(opt) {
     // 没法连着选 —— 只有「换了搜索词」才该回到顶部。
     const keepTop = qChanged ? 0 : list.scrollTop;
     list.innerHTML = "";
+    rowEls.length = 0;
     win.setNote(`共 ${loras.length} 个`);
-    if (multi) {
-      selInfo.textContent = `已选 ${sel.size} 个`;
-      bOk.textContent = sel.size ? `添加 ${sel.size} 个` : "添加";
-    } else {
-      selInfo.textContent = "";
-    }
+    if (multi) updateSelInfo();
+    else selInfo.textContent = "";
 
     for (let k = 0; k < Math.min(items.length, CAP); k++) {
       const name = items[k];
@@ -1093,6 +1301,7 @@ export function openLoraPicker(opt) {
 
       it.onclick = (e) => {
         if (multi) {
+          const touched = [];
           if (e.shiftKey && lastIdx >= 0) {
             const [a, b] = lastIdx < k ? [lastIdx, k] : [k, lastIdx];
             const want = !sel.has(name);
@@ -1101,16 +1310,25 @@ export function openLoraPicker(opt) {
               if (!nm) continue;
               if (want) sel.add(nm);
               else sel.delete(nm);
+              touched.push(j);
             }
-          } else if (e.ctrlKey || e.metaKey) {
-            if (sel.has(name)) sel.delete(name);
-            else sel.add(name);
           } else {
+            // Ctrl / 普通点击都是切换这一项的选中态
             if (sel.has(name)) sel.delete(name);
             else sel.add(name);
+            touched.push(k);
           }
           lastIdx = k;
-          paint();
+          // 只更新受影响行的 class / 勾选标记和底栏计数，不重建整表
+          for (const j of touched) {
+            const rowEl = rowEls[j];
+            if (!rowEl) continue;
+            const on = sel.has(items[j]);
+            rowEl.classList.toggle("sel", on);
+            const cb = rowEl.firstChild;
+            if (cb) cb.textContent = on ? "✓" : "";
+          }
+          updateSelInfo();
         } else {
           sel.clear();
           sel.add(name);
@@ -1123,6 +1341,7 @@ export function openLoraPicker(opt) {
         confirm();
       };
       list.appendChild(it);
+      rowEls.push(it);
     }
 
     if (!items.length) {
@@ -1152,7 +1371,12 @@ export function openLoraPicker(opt) {
     }
   }
   document.addEventListener("keydown", onKey, true);
-  search.addEventListener("input", paint);
+  // 搜索词去抖：每敲一个字就全量重建几百项太重
+  let searchTimer = 0;
+  search.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(paint, 120);
+  });
   search.addEventListener("keydown", (e) => e.stopPropagation());
 
   paint();
@@ -1254,7 +1478,10 @@ export function openScopePicker(opt) {
   };
   const bAllSel = el("button", "ak-btn", "全选结果");
   bAllSel.onclick = () => {
-    for (const it of filtered()) {
+    const its = filtered();
+    // 「全选结果」绕过 CAP：空搜索词下能一次加数千行，先确认数量再选
+    if (its.length > CAP && !confirm(`结果共 ${its.length} 个，超过显示上限 ${CAP}，确认全部加入？`)) return;
+    for (const it of its) {
       if (it.kind === "dir") selD.add(it.path);
       else selF.add(it.path);
     }
@@ -1303,6 +1530,22 @@ export function openScopePicker(opt) {
 
   const CAP = 600;
   let lastQ = "";
+  /** 本次 paint() 画出的行元素，与 filtered() 结果下标对齐（就地切换勾选状态用） */
+  const rowEls = [];
+
+  const updateSelInfo = () => {
+    const any = selD.size || selF.size;
+    if (any) {
+      const parts = [];
+      if (selD.size) parts.push(`${selD.size} 个目录`);
+      if (selF.size) parts.push(`${selF.size} 个文件`);
+      selInfo.textContent = `已选 ${parts.join(" + ")} · 共 ${countIncluded()} 个 LoRA`;
+      bOk.textContent = "确定";
+    } else {
+      selInfo.textContent = "不选 = 不限范围（整个 LoRA 库）";
+      bOk.textContent = "不限范围";
+    }
+  };
 
   function paint() {
     // 换了搜索词，列表下标全变了 → 之前 Shift 区间的锚点作废
@@ -1316,19 +1559,25 @@ export function openScopePicker(opt) {
     // 同 LoRA 选择器：重画不该把滚动条弹回顶部，否则勾一个跳一次
     const keepTop = qChanged ? 0 : list.scrollTop;
     list.innerHTML = "";
+    rowEls.length = 0;
     win.setNote(`共 ${counts.size} 个目录 / ${loras.length} 个 LoRA`);
 
-    const any = selD.size || selF.size;
-    if (any) {
-      const parts = [];
-      if (selD.size) parts.push(`${selD.size} 个目录`);
-      if (selF.size) parts.push(`${selF.size} 个文件`);
-      selInfo.textContent = `已选 ${parts.join(" + ")} · 共 ${countIncluded()} 个 LoRA`;
-      bOk.textContent = "确定";
-    } else {
-      selInfo.textContent = "不选 = 不限范围（整个 LoRA 库）";
-      bOk.textContent = "不限范围";
-    }
+    updateSelInfo();
+
+    /** 就地更新一个可见行的选中 / ⊂ 状态（不重建 DOM）。切目录会影响其下文件的 ⊂ 标记 */
+    const applyRowState = (k) => {
+      const itm = vis[k];
+      const rowEl = rowEls[k];
+      if (!itm || !rowEl) return;
+      const isDir = itm.kind === "dir";
+      const s = isDir ? selD : selF;
+      const on = s.has(itm.path);
+      const covered = !on && !isDir && underAny(itm.path, selD);
+      rowEl.classList.toggle("sel", on);
+      rowEl.classList.toggle("inc", covered);
+      const cb = rowEl.firstChild;
+      if (cb) cb.textContent = on ? "✓" : covered ? "⊂" : "";
+    };
 
     for (let k = 0; k < Math.min(vis.length, CAP); k++) {
       const it = vis[k];
@@ -1366,9 +1615,12 @@ export function openScopePicker(opt) {
         }
         lastIdx = k;
         lastKind = it.kind;
-        paint();
+        // 只就地更新可见行的状态与底栏计数，不重建整表
+        for (let j = 0; j < vis.length; j++) applyRowState(j);
+        updateSelInfo();
       };
       list.appendChild(row);
+      rowEls.push(row);
     }
 
     if (!vis.length) list.appendChild(el("div", "ak-empty", "（没有匹配的目录或 LoRA）"));
@@ -1394,7 +1646,12 @@ export function openScopePicker(opt) {
     }
   }
   document.addEventListener("keydown", onKey, true);
-  search.addEventListener("input", paint);
+  // 搜索词去抖：每敲一个字就全量重建几百项太重
+  let searchTimer = 0;
+  search.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(paint, 120);
+  });
   search.addEventListener("keydown", (e) => e.stopPropagation());
 
   paint();

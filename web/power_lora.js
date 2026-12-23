@@ -15,6 +15,7 @@ import {
   createPanel,
   panelHeight,
   rowWeight,
+  ERR_H,
   openLoraPicker,
   openScopePicker,
   openQueryDialog,
@@ -52,8 +53,12 @@ function readRows(node) {
   if (!w) return [];
   try {
     const v = JSON.parse(w.value || "[]");
+    node._akParseErr = false; // 解析成功：清掉只读标记
     return Array.isArray(v) ? v : [];
   } catch {
+    // 解析失败：widget 的原始字符串保持不动（任何编辑都不写回，避免被静默覆盖成空行），
+    // 面板顶部显示错误条，由用户选「清空重填」或「暂不处理」（只读）
+    node._akParseErr = w.value || "";
     return [];
   }
 }
@@ -79,10 +84,10 @@ function rowsOf(node) {
 function clean(rows) {
   return rows.map((r) => {
     const mode = r.mode === "random" ? "random" : "fixed";
-    // NaN / Infinity 直接进 JSON.stringify 会变成 null，后端 float(None or 0) 就成了 0，
-    // 那一行会被当成「权重 0」静默跳过 —— 用户只会看到「怎么少加载了一个」。
-    const raw = Number(r.strength);
-    const st = Number.isFinite(raw) ? Math.round(raw * 100) / 100 : 0.85;
+    // 与面板显示完全同语义（rowWeight）：缺失 / "" / 非数字 → 0.85，显式 0 才是 0。
+    // 以前 "" 会被当成 0 写回，那一行就被后端当成「权重 0」静默跳过 ——
+    // 用户只会看到「怎么少加载了一个」，而面板上明明显示 0.85。
+    const st = Math.round(rowWeight(r) * 100) / 100;
     const o = {
       on: r.on !== false,
       mode,
@@ -105,7 +110,8 @@ function clean(rows) {
 
 function commit(node) {
   const w = dataWidget(node);
-  if (w) w.value = JSON.stringify(clean(rowsOf(node)));
+  // lora_data 解析失败（只读期间）：不写回，否则任何编辑都会把原始字符串静默覆盖成空行
+  if (w && !node._akParseErr) w.value = JSON.stringify(clean(rowsOf(node)));
   node.setDirtyCanvas?.(true, true);
 }
 
@@ -114,6 +120,9 @@ function dropPick(row) {
   if (!row) return;
   delete row._picked;
   delete row._pickedFull;
+  // 后端钩子契约字段（提交钩子把预抽结果写进 lora_data 的 _ak_pick）：
+  // 不删的话，手贴进来的旧数据会被后端直接复用，不再重抽
+  delete row._ak_pick;
 }
 
 /**
@@ -326,7 +335,8 @@ function domMargin(node) {
  * 自己的盒子高 2×margin，底栏就会压过下边距、探到节点边框外面去。
  */
 function widgetH(node) {
-  return panelHeight(rowsOf(node).length) + domMargin(node) * 2;
+  const errH = node._akParseErr ? ERR_H : 0; // 错误提示条显示时面板加高这一点
+  return panelHeight(rowsOf(node).length, errH) + domMargin(node) * 2;
 }
 
 function fitNode(node) {
@@ -442,6 +452,25 @@ app.registerExtension({
           const w = randomWidget(node);
           if (w) w.value = !!v;
           after();
+        },
+        /** lora_data 解析失败信息：非空 = 只读期间（面板顶部显示错误条） */
+        getParseError: () => (node._akParseErr ? String(node._akParseErr) : null),
+        parseErrAcked: () => !!node._akParseErrAck,
+        /** 「清空重填」：commit 空数组，恢复可编辑 */
+        resetParseError: () => {
+          const w = dataWidget(node);
+          if (w) w.value = "[]";
+          node._akParseErr = false;
+          node._akParseErrAck = false;
+          node._akRows = null; // 强制从（已清干净的）lora_data 重新读
+          panel?.refresh();
+          fitNode(node);
+          node.setDirtyCanvas(true, true);
+        },
+        /** 「暂不处理」：保持只读（commit 不写回），只把提示条改成只读状态 */
+        ackParseError: () => {
+          node._akParseErrAck = true;
+          panel?.refresh();
         },
         setRow: (i, patch) => {
           const row = rowsOf(node)[i];
@@ -617,7 +646,8 @@ app.registerExtension({
           const row = rows[i];
           const names = row?._pickedFull;
           if (!row || !Array.isArray(names) || !names.length) return;
-          const strength = Number(row.strength ?? 0.85);
+          // 与面板/后端同语义："" / "abc" / null → 0.85，否则锁定出来的是 0 权重行
+          const strength = rowWeight(row);
           // 锁定只是「这一轮的结果定下来」，不是把查询条件扔掉。
           // 不带上 query/count/dirs/files，之后再点「文本查询」得到的就是个空行，
           // 空行点确定会被校验拦住，看起来就像「转不回随机」。
@@ -635,7 +665,7 @@ app.registerExtension({
               on: true,
               mode: "fixed",
               lora: String(n),
-              strength: Number.isFinite(strength) ? strength : 0.85,
+              strength, // rowWeight 保证是有限数
               // 抽到多个时只把条件挂到第一行，避免整排都是同一份查询词
               ...(k === 0 ? keep : {}),
             }))
@@ -698,7 +728,8 @@ app.registerExtension({
           // 手改 JSON 可能写成 "Random" / "RANDOM"，后端是 lower() 后比较的，
           // 前端这里也要按同一规则归一，否则界面会把它当固定行画
           row.mode = String(row.mode || "fixed").toLowerCase() === "random" ? "random" : "fixed";
-          if (row.strength == null || !Number.isFinite(Number(row.strength))) row.strength = 0.85;
+          // 与 rowWeight / 面板显示同语义归一："" / "abc" / null → 0.85，显式 0 保留 0
+          row.strength = rowWeight(row);
           // count 只有随机行才有意义，别给固定行也塞一个
           if (row.mode === "random" && (row.count == null || row.count === "")) row.count = "1";
           for (const k of ["dirs", "files"]) {
@@ -732,6 +763,7 @@ app.registerExtension({
           const picks = JSON.parse(raw);
           const rows = rowsOf(this);
           const seen = new Set();
+          const repaint = new Set(); // 0-based 行下标：→N 徽标 / ⚡ 标记需要更新的那些行
           for (const p of picks) {
             const row = rows[p.i - 1];
             // 执行期间用户可能删/插过行，下标会对不上。
@@ -742,17 +774,33 @@ app.registerExtension({
               // 全路径留着「锁定为固定行」用；显示只看文件名
               row._pickedFull = full;
               row._picked = full.map((n) => n.split(/[\\/]/).pop());
-              if (typeof p.hit === "number") row._lastHit = p.hit;
               seen.add(p.i);
+              repaint.add(p.i - 1);
             }
           }
           // 这一轮没抽到的随机行（随机 OFF / 前一行把候选抽完了 / 被固定行占满）
           // 必须把上一轮的 →N 清掉，否则界面上还挂着旧结果，看着像这轮抽到了。
           // 节点每次执行都会带回完整的 picks，所以「不在 picks 里」= 这轮确实没有。
           rows.forEach((r, idx) => {
-            if (r && isRandomRow(r) && !seen.has(idx + 1)) dropPick(r);
+            if (r && isRandomRow(r) && !seen.has(idx + 1)) {
+              dropPick(r);
+              repaint.add(idx);
+            }
           });
-          this._akPanel?.refresh();
+          // 局部刷新：只重画受影响随机行的 →N 徽标（固定行的 ⚡ 标记逻辑同走 _akPaint），
+          // 不全量重建 —— 全量 refresh 会打断正在输入的查询框。
+          // 面板不支持局部刷新、或某行 DOM 找不到时才回落全量。
+          const panel = this._akPanel;
+          let full = !panel?.paintPick;
+          if (!full) {
+            for (const idx of repaint) {
+              if (!panel.paintPick(idx)) {
+                full = true;
+                break;
+              }
+            }
+          }
+          if (full) panel?.refresh();
           this.setDirtyCanvas(true, true);
         }
       } catch (e) {
